@@ -15,8 +15,10 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun deleteProject(id: Long) {
         val photos = db.requirements().photoPathsForProject(id)
+        val signature = db.projects().get(id)?.signaturePath
         db.projects().delete(id)
         photos.forEach { File(it).delete() }
+        signature?.let { File(it).delete() }
     }
 
     fun observeAreas(projectId: Long) = db.areas().observeForProject(projectId)
@@ -32,6 +34,11 @@ class Repository(private val db: AppDatabase) {
 
     suspend fun renameArea(area: AreaEntity, name: String) = db.areas().update(area.copy(name = name))
 
+    suspend fun updateArea(area: AreaEntity) {
+        db.areas().update(area)
+        db.projects().touch(area.projectId)
+    }
+
     suspend fun deleteArea(id: Long) {
         val photos = db.requirements().photoPathsForArea(id)
         db.areas().delete(id)
@@ -43,11 +50,15 @@ class Repository(private val db: AppDatabase) {
     suspend fun getRequirement(id: Long) = db.requirements().get(id)
 
     /** Creates an item titled "Wall A", "Wall B"... so captures follow the usual wall-by-wall routine. */
-    suspend fun createRequirement(areaId: Long, photoPath: String?, drawing: Drawing): Long {
-        val count = db.requirements().countForArea(areaId)
-        val title = "Wall " + wallLetter(count)
+    suspend fun createRequirement(areaId: Long, photoPath: String?, drawing: Drawing, isReference: Boolean = false): Long {
+        val existing = db.requirements().listForArea(areaId)
+        val title = if (isReference) "Reference ${existing.count { it.isReference } + 1}"
+        else "Wall " + wallLetter(existing.count { !it.isReference })
         val id = db.requirements().insert(
-            RequirementEntity(areaId = areaId, title = title, photoPath = photoPath, drawingJson = drawing.toJson())
+            RequirementEntity(
+                areaId = areaId, title = title, photoPath = photoPath, drawingJson = drawing.toJson(),
+                isReference = isReference,
+            )
         )
         db.areas().get(areaId)?.let { db.projects().touch(it.projectId) }
         return id

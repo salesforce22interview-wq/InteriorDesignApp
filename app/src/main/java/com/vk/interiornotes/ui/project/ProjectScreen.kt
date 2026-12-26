@@ -1,9 +1,27 @@
 package com.vk.interiornotes.ui.project
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import com.vk.interiornotes.data.SITE_CHECKLIST
+import com.vk.interiornotes.util.Estimate
+import com.vk.interiornotes.util.Estimator
+import com.vk.interiornotes.util.ProjectSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,6 +111,21 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var renaming by remember { mutableStateOf<AreaWithCount?>(null) }
     var deleting by remember { mutableStateOf<AreaWithCount?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    var showChecklist by remember { mutableStateOf(false) }
+    var showSignature by remember { mutableStateOf(false) }
+    var showEstimate by remember { mutableStateOf(false) }
+    var showRates by remember { mutableStateOf(false) }
+    var ratesVersion by remember { mutableIntStateOf(0) }
+    val estimate by produceState<Estimate?>(null, project?.updatedAt, ratesVersion) {
+        value = withContext(Dispatchers.IO) { Estimator.forProject(repo, container.prefs, projectId) }
+    }
+
+    fun shareSummary() {
+        scope.launch {
+            val text = withContext(Dispatchers.IO) { ProjectSummary.build(repo, container.prefs, projectId) }
+            if (text != null) ProjectSummary.shareText(context, text)
+        }
+    }
 
     fun exportPdf(areaId: Long? = null) {
         exporting = true
@@ -112,6 +145,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                 actions = {
                     if (exporting) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
                     else IconButton(onClick = { exportPdf() }) { Icon(Icons.Default.PictureAsPdf, "Share PDF") }
+                    IconButton(onClick = ::shareSummary) { Icon(Icons.Default.Share, "Send summary (WhatsApp)") }
                     IconButton(onClick = { editingProject = project }) { Icon(Icons.Default.Edit, "Edit project") }
                 },
             )
@@ -125,7 +159,30 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            project?.let { p -> ProjectInfoCard(p, onEdit = { editingProject = p }) }
+            project?.let { p ->
+                ProjectInfoCard(p, onEdit = { editingProject = p })
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val done = SITE_CHECKLIST.count { it in p.checkedItems }
+                    ToolCard(Icons.Default.Checklist, "Site checklist", "$done / ${SITE_CHECKLIST.size} checked") { showChecklist = true }
+                    val est = estimate
+                    ToolCard(
+                        Icons.Default.Calculate, "Estimate",
+                        when {
+                            est == null -> "…"
+                            est.isEmpty -> "Set rates"
+                            else -> est.money(est.total)
+                        },
+                    ) { showEstimate = true }
+                    ToolCard(
+                        Icons.Default.Draw, "Client sign-off",
+                        if (p.isSigned) "Signed ✓" else "Not signed",
+                        highlight = p.isSigned,
+                    ) { showSignature = true }
+                }
+            }
             val list = areas
             when {
                 list == null -> Unit
@@ -155,6 +212,66 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             onAdd = { names ->
                 adding = false
                 scope.launch { names.forEach { repo.addArea(projectId, it) } }
+            },
+        )
+    }
+    val current = project
+    if (showChecklist && current != null) {
+        ChecklistDialog(
+            initialChecked = current.checkedItems,
+            initialNotes = current.checklistNotes,
+            onDismiss = { showChecklist = false },
+            onSave = { checked, notes ->
+                showChecklist = false
+                scope.launch {
+                    repo.saveProject(current.copy(checklist = SITE_CHECKLIST.filter { it in checked }.joinToString("\n"), checklistNotes = notes))
+                }
+            },
+        )
+    }
+    if (showSignature && current != null) {
+        SignatureDialog(
+            initialName = current.signedBy.ifBlank { current.clientName },
+            alreadySigned = current.isSigned,
+            onDismiss = { showSignature = false },
+            onClear = {
+                showSignature = false
+                scope.launch {
+                    current.signaturePath?.let { withContext(Dispatchers.IO) { File(it).delete() } }
+                    repo.saveProject(current.copy(signedBy = "", signedAt = null, signaturePath = null))
+                }
+            },
+            onSave = { name, bmp ->
+                showSignature = false
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) {
+                        val dir = File(context.filesDir, "signatures").apply { mkdirs() }
+                        val file = File(dir, "project_${current.id}_${System.currentTimeMillis()}.png")
+                        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        bmp.recycle()
+                        current.signaturePath?.let { File(it).delete() }
+                        file.absolutePath
+                    }
+                    repo.saveProject(current.copy(signedBy = name, signedAt = System.currentTimeMillis(), signaturePath = path))
+                    Toast.makeText(context, "Client sign-off saved", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+    if (showEstimate) {
+        EstimateDialog(estimate, onDismiss = { showEstimate = false }, onEditRates = { showEstimate = false; showRates = true })
+    }
+    if (showRates) {
+        RateCardDialog(
+            initialRates = container.prefs.rates,
+            initialCurrency = container.prefs.currency,
+            onDismiss = { showRates = false },
+            onSave = { rates, currency ->
+                container.prefs.rates = rates
+                container.prefs.currency = currency
+                showRates = false
+                ratesVersion++
+                showEstimate = true
             },
         )
     }
@@ -212,6 +329,29 @@ private fun ProjectInfoCard(p: ProjectEntity, onEdit: () -> Unit) {
                 p.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun ToolCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String,
+    highlight: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Card(
+        Modifier.width(150.dp).clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

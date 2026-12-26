@@ -203,5 +203,31 @@ fun newId(): String = UUID.randomUUID().toString()
 
 val SHAPE_LABEL_PRESETS = listOf(
     "Wall", "Window", "Door", "Wardrobe", "TV Unit", "Crockery", "Partition", "Bed",
-    "Loft", "Kitchen Counter", "Study Table", "Dressing", "Shoe Rack", "Pooja Unit", "Beam", "Column",
+    "Loft", "Kitchen Counter", "Study Table", "Dressing", "Shoe Rack", "Pooja Unit", "False Ceiling",
+    "Wall Panelling", "Beam", "Column",
 )
+
+/** Millimetres per page unit, from the sizes typed on the drawing (median of all measured lines). */
+fun Drawing.mmPerUnit(): Double? {
+    val ratios = mutableListOf<Double>()
+    for (el in elements) {
+        when (el) {
+            is ShapeEl -> el.edgeSizes.forEach { (i, m) ->
+                if (i >= el.edgeCount) return@forEach
+                val (a, b) = el.edge(i)
+                val len = Geometry.dist(a, b)
+                val mm = m.toMillimetres()
+                if (len > 0.5f && mm != null && mm > 0) ratios += mm / len
+            }
+            is DimensionEl -> {
+                val len = Geometry.dist(el.a, el.b)
+                val mm = el.size?.toMillimetres()
+                if (len > 0.5f && mm != null && mm > 0) ratios += mm / len
+            }
+            else -> Unit
+        }
+    }
+    if (ratios.isEmpty()) return null
+    ratios.sort()
+    return ratios[ratios.size / 2]
+}

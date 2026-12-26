@@ -7,6 +7,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +88,8 @@ fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
     var renaming by remember { mutableStateOf<RequirementEntity?>(null) }
     var deleting by remember { mutableStateOf<RequirementEntity?>(null) }
 
+    var editingRequirements by remember { mutableStateOf(false) }
+
     fun createFromPhoto(uri: Uri, cleanup: File? = null) {
         busy = true
         scope.launch {
@@ -97,6 +104,27 @@ fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
             val id = repo.createRequirement(areaId, imported.path, drawing)
             busy = false
             onOpenItem(id)
+        }
+    }
+
+    val pickReferences = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            var failed = 0
+            for (uri in uris) {
+                val imported = withContext(Dispatchers.IO) { container.photos.import(uri, maxSide = 1800) }
+                if (imported == null) { failed++; continue }
+                val drawing = Drawing(width = imported.width.toFloat(), height = imported.height.toFloat())
+                repo.createRequirement(areaId, imported.path, drawing, isReference = true)
+            }
+            busy = false
+            val added = uris.size - failed
+            Toast.makeText(
+                context,
+                if (failed == 0) "$added reference photo(s) added" else "$added added, $failed could not be read",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -142,7 +170,35 @@ fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
         },
     ) { padding ->
         val list = items
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize()) {
+        area?.let { a ->
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable { editingRequirements = true },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Text("Client requirements", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        TextButton(onClick = {
+                            pickReferences.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }, enabled = !busy) {
+                            Icon(Icons.Default.Collections, null, Modifier.size(18.dp))
+                            Text("Reference", Modifier.padding(start = 4.dp))
+                        }
+                    }
+                    Text(
+                        if (a.hasRequirements) a.requirementSummary()
+                        else "Tap to add what the client wants: wardrobe, loft, TV unit, material, budget…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (a.hasRequirements) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 list == null -> Unit
                 list.isEmpty() -> EmptyState(
@@ -167,6 +223,18 @@ fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
                 }
             }
         }
+        }
+    }
+
+    if (editingRequirements) area?.let { a ->
+        RoomRequirementsDialog(
+            initial = a,
+            onDismiss = { editingRequirements = false },
+            onSave = { updated ->
+                editingRequirements = false
+                scope.launch { repo.updateArea(updated) }
+            },
+        )
     }
 
     renaming?.let { item ->
@@ -203,10 +271,20 @@ private fun CaptureButton(
 private fun ItemCard(item: RequirementEntity, onClick: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
-        SketchThumbnail(
-            item.drawingJson, item.photoPath,
-            Modifier.fillMaxWidth().aspectRatio(0.8f).background(Color(0xFFE9EEF4)),
-        )
+        Box {
+            SketchThumbnail(
+                item.drawingJson, item.photoPath,
+                Modifier.fillMaxWidth().aspectRatio(0.8f).background(Color(0xFFE9EEF4)),
+            )
+            if (item.isReference) Text(
+                "Reference",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                modifier = Modifier.padding(6.dp)
+                    .background(Color(0xCC5F3DC4), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
         Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,

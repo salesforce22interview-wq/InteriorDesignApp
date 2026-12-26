@@ -24,6 +24,14 @@ Requirement-gathering app for interior designers on client site visits. Everythi
 - **Measured by**: each project records who took the measurements; it appears on the PDF cover and on every page.
 - **PDF export**: share a whole project or one room (cover page + one page per item with its sketch and size list).
 - **Share as image**: the share icon in the sketch editor sends that item as a branded A4 JPEG (good for WhatsApp).
+- **Markers** tool: switchboard, AC, plumbing, beam, column and light points with offset notes.
+- **Auto sq.ft**: labelled 4-sided shapes with width and height show their area.
+- **Voice notes**: mic button on item notes and room requirements (Android speech-to-text).
+- **Client requirements per room**: tags (wardrobe, loft, TV unit…), material, budget, notes, plus reference photos.
+- **Site readiness checklist** and **client sign-off** (finger signature) per project; both print on the PDF summary page.
+- **Rough estimate**: rate card per sq.ft (Estimate card → Edit rates); labelled shapes are priced automatically.
+- **Send summary**: formatted text for WhatsApp with rooms, sizes, markers, checklist and estimate.
+- **To scale + CAD export**: "To scale" redraws a shape from its typed sizes; export DXF (AutoCAD) or SVG in mm.
 
 ## Getting the APK
 

@@ -39,7 +39,13 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Architecture
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Polyline
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
@@ -63,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,6 +126,13 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
         factory = viewModelFactory { initializer { EditorViewModel(requirementId, container) } },
     )
     val item = vm.item
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(vm.message) {
+        vm.message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            vm.message = null
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -140,7 +154,18 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.Undo, "Undo")
                     }
                     IconButton(onClick = vm::redo, enabled = vm.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
-                    IconButton(onClick = vm::shareAsImage, enabled = !vm.exporting) { Icon(Icons.Default.Share, "Share as image") }
+                    Box {
+                        var shareMenu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { shareMenu = true }, enabled = !vm.exporting) { Icon(Icons.Default.Share, "Share / export") }
+                        DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
+                            DropdownMenuItem(text = { Text("Share as image") }, leadingIcon = { Icon(Icons.Default.Image, null) },
+                                onClick = { shareMenu = false; vm.shareAsImage() })
+                            DropdownMenuItem(text = { Text("Export DXF (AutoCAD)") }, leadingIcon = { Icon(Icons.Default.Architecture, null) },
+                                onClick = { shareMenu = false; vm.exportCad(dxf = true) })
+                            DropdownMenuItem(text = { Text("Export SVG") }, leadingIcon = { Icon(Icons.Default.Polyline, null) },
+                                onClick = { shareMenu = false; vm.exportCad(dxf = false) })
+                        }
+                    }
                 },
             )
         },
@@ -302,6 +327,8 @@ private fun BottomPanel(vm: EditorViewModel) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (sel is ShapeEl) AssistChip(onClick = { vm.dialog = EditorDialog.ShapeLabel(sel.id) },
                         label = { Text("Label") }, leadingIcon = { Icon(Icons.Default.LocalOffer, null) })
+                    if (sel is ShapeEl && sel.edgeSizes.isNotEmpty()) AssistChip(onClick = vm::redrawSelectedToScale,
+                        label = { Text("To scale") }, leadingIcon = { Icon(Icons.Default.AspectRatio, null) })
                     if (sel is DimensionEl) AssistChip(onClick = { vm.dialog = EditorDialog.DimSize(sel.id) },
                         label = { Text("Size") }, leadingIcon = { Icon(Icons.Default.Straighten, null) })
                     if (sel is TextEl) AssistChip(onClick = { vm.dialog = EditorDialog.EditText(sel.id, sel.at) },

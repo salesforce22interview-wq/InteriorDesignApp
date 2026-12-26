@@ -33,6 +33,21 @@ class Prefs(private val context: Context) {
 
     val logoFile: File get() = File(context.filesDir, "branding/logo.png")
 
+    /** Studio rate card: shape label (e.g. "Wardrobe") to price per sq.ft. */
+    var rates: Map<String, Double>
+        get() = (sp.getString("rate_card", null) ?: "").lines().mapNotNull { line ->
+            val i = line.lastIndexOf('=')
+            if (i <= 0) null else line.substring(i + 1).trim().toDoubleOrNull()?.let { line.substring(0, i).trim() to it }
+        }.toMap()
+        set(value) = sp.edit().putString(
+            "rate_card",
+            value.filter { it.value > 0 }.entries.joinToString("\n") { "${it.key}=${it.value}" },
+        ).apply()
+
+    var currency: String
+        get() = sp.getString("currency", null) ?: "₹"
+        set(value) = sp.edit().putString("currency", value.ifBlank { "₹" }).apply()
+
     var branding: Branding
         get() = Branding(
             studioName = sp.getString("b_studio", "") ?: "",

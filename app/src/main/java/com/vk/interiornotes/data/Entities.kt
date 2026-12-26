@@ -23,11 +23,43 @@ data class ProjectEntity(
     /** Team member who took the measurements on site. */
     val measuredBy: String = "",
     val notes: String = "",
+    /** Ticked site-readiness items, one per line (see SITE_CHECKLIST). */
+    val checklist: String = "",
+    val checklistNotes: String = "",
+    /** Client sign-off: who signed, when, and the stored signature PNG. */
+    val signedBy: String = "",
+    val signedAt: Long? = null,
+    val signaturePath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val hasMapLocation: Boolean get() = (mapLat != null && mapLng != null) || mapLink.isNotBlank()
+    val checkedItems: Set<String> get() = checklist.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    val isSigned: Boolean get() = signedAt != null
 }
+
+val SITE_CHECKLIST = listOf(
+    "Seepage / dampness checked",
+    "Wall cracks noted",
+    "Floor level / tiles checked",
+    "Ceiling height noted",
+    "Electrical points & DB checked",
+    "Plumbing points checked",
+    "Windows / doors condition checked",
+    "Lift size noted (plywood / slabs entry)",
+    "Power & water available",
+    "Society working hours noted",
+)
+
+val ROOM_TAG_PRESETS = listOf(
+    "King bed", "Queen bed", "Sliding wardrobe", "Hinged wardrobe", "Loft", "Study table", "TV unit",
+    "Dressing unit", "False ceiling", "Curtains", "Wallpaper", "Crockery unit", "Shoe rack", "Pooja unit",
+    "Modular kitchen", "Tall unit", "Breakfast counter", "Bar unit", "Kids storage", "Mirror",
+)
+
+val MATERIAL_PRESETS = listOf("Laminate", "Acrylic", "Veneer", "PU / Lacquer", "Membrane", "Glass", "Fluted")
+
+val BUDGET_PRESETS = listOf("Economy", "Standard", "Premium", "Luxury")
 
 /** A room / area folder inside a project, e.g. "Master Bedroom (MBR)". */
 @Entity(
@@ -45,8 +77,21 @@ data class AreaEntity(
     val projectId: Long,
     val name: String,
     val notes: String = "",
+    /** Client requirements for the room: comma-separated tags, material and budget tier. */
+    val tags: String = "",
+    val material: String = "",
+    val budget: String = "",
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    val tagList: List<String> get() = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    val hasRequirements: Boolean get() = tags.isNotBlank() || material.isNotBlank() || budget.isNotBlank() || notes.isNotBlank()
+    fun requirementSummary(): String = listOfNotNull(
+        tagList.takeIf { it.isNotEmpty() }?.joinToString(", "),
+        material.takeIf { it.isNotBlank() }?.let { "Material: $it" },
+        budget.takeIf { it.isNotBlank() }?.let { "Budget: $it" },
+        notes.takeIf { it.isNotBlank() },
+    ).joinToString(" • ")
+}
 
 /** One captured requirement: an optional photo plus a measured sketch drawn on it (or on a blank sheet). */
 @Entity(
@@ -66,6 +111,8 @@ data class RequirementEntity(
     val notes: String = "",
     val photoPath: String? = null,
     val drawingJson: String = "",
+    /** Client's inspiration / reference photo rather than a measured wall. */
+    val isReference: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

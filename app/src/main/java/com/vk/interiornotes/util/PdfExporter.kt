@@ -17,6 +17,7 @@ import com.vk.interiornotes.data.AreaEntity
 import com.vk.interiornotes.data.ProjectEntity
 import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.data.RequirementEntity
+import com.vk.interiornotes.data.SITE_CHECKLIST
 import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.MarkerEl
@@ -70,6 +71,12 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 doc.finishPage(page)
             }
         }
+        val estimate = if (onlyAreaId == null) Estimator.forProject(repo, prefs, projectId) else null
+        if (onlyAreaId == null && (project.checkedItems.isNotEmpty() || project.isSigned || estimate?.isEmpty == false)) {
+            val page = newPage()
+            drawSummary(page.canvas, project, estimate, brand, "Page $pageNo")
+            doc.finishPage(page)
+        }
         brand.recycle()
 
         val file = File(exportDir(), "${safeName(project.name)}_requirements.pdf")
@@ -97,19 +104,118 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         return file
     }
 
+    /** Item sketch as DXF (AutoCAD / SketchUp) or SVG, in millimetres. */
+    suspend fun exportCad(requirementId: Long, dxf: Boolean): Pair<File, Boolean>? {
+        val item = repo.getRequirement(requirementId) ?: return null
+        val area = repo.getArea(item.areaId) ?: return null
+        val project = repo.getProject(area.projectId) ?: return null
+        val drawing = Drawing.fromJson(item.drawingJson)
+        val result = if (dxf) CadExporter.dxf(drawing) else CadExporter.svg(drawing)
+        val ext = if (dxf) "dxf" else "svg"
+        val file = File(exportDir(), "${safeName(project.name)}_${safeName(area.name)}_${safeName(item.title)}.$ext")
+        file.writeText(result.content)
+        return file to result.scaled
+    }
+
     fun share(file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        val isPdf = file.extension.equals("pdf", true)
+        val (mime, title) = when (file.extension.lowercase()) {
+            "pdf" -> "application/pdf" to "Share requirements PDF"
+            "dxf" -> "application/octet-stream" to "Share DXF drawing"
+            "svg" -> "image/svg+xml" to "Share SVG drawing"
+            else -> "image/jpeg" to "Share sketch image"
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = if (isPdf) "application/pdf" else "image/jpeg"
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(
-            Intent.createChooser(send, if (isPdf) "Share requirements PDF" else "Share sketch image")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    private fun drawSummary(c: Canvas, p: ProjectEntity, estimate: Estimate?, brand: BrandingPainter, pageLabel: String) {
+        var y = brand.drawHeader(c, margin, margin - 8f, pageW - 2 * margin) + 22f
+        c.drawText("Summary & sign-off", margin, y, titlePaint)
+        y += 10f
+        c.drawLine(margin, y, pageW - margin, y, linePaint)
+        y += 20f
+        val bottomLimit = pageH - margin - footerSpace - 110f
+
+        val done = p.checkedItems
+        if (done.isNotEmpty() || p.checklistNotes.isNotBlank()) {
+            c.drawText("Site readiness checklist (${SITE_CHECKLIST.count { it in done }}/${SITE_CHECKLIST.size})", margin, y, headPaint)
+            y += 15f
+            val colW = (pageW - 2 * margin) / 2
+            SITE_CHECKLIST.forEachIndexed { i, item ->
+                val col = i % 2
+                val row = i / 2
+                val x = margin + col * colW
+                val ly = y + row * 14f
+                c.drawText((if (item in done) "[✓] " else "[  ] ") + item, x, ly, if (item in done) bodyPaint else mutedPaint)
+            }
+            y += ((SITE_CHECKLIST.size + 1) / 2) * 14f + 2f
+            if (p.checklistNotes.isNotBlank()) {
+                y = drawWrapped(c, "Notes: " + p.checklistNotes, margin, y - 8f, pageW - 2 * margin, bodyPaint, maxLines = 3) + 10f
+            }
+            y += 12f
+        }
+
+        if (estimate != null && !estimate.isEmpty) {
+            c.drawText("Rough estimate", margin, y, headPaint)
+            y += 14f
+            val cols = floatArrayOf(margin, margin + 150f, margin + 300f, margin + 370f, pageW - margin)
+            listOf("Room", "Item", "Sq.ft", "Rate").forEachIndexed { i, h -> c.drawText(h, cols[i], y, mutedPaint) }
+            val amtH = "Amount"
+            c.drawText(amtH, cols[4] - mutedPaint.measureText(amtH), y, mutedPaint)
+            y += 4f
+            c.drawLine(margin, y, pageW - margin, y, linePaint)
+            y += 12f
+            for (line in estimate.lines) {
+                if (y > bottomLimit - 30f) { c.drawText("…", margin, y, bodyPaint); y += 12f; break }
+                c.drawText(ellipsize(line.room, bodyPaint, 145f), cols[0], y, bodyPaint)
+                c.drawText(ellipsize(line.label, bodyPaint, 145f), cols[1], y, bodyPaint)
+                c.drawText("%.1f".format(line.sqft), cols[2], y, bodyPaint)
+                c.drawText(estimate.money(line.rate), cols[3], y, bodyPaint)
+                val amt = estimate.money(line.amount)
+                c.drawText(amt, cols[4] - bodyPaint.measureText(amt), y, bodyPaint)
+                y += 13f
+            }
+            c.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
+            y += 6f
+            val total = "Total: " + estimate.money(estimate.total)
+            c.drawText("%.1f sq.ft".format(estimate.totalSqft), cols[2], y, headPaint)
+            c.drawText(total, pageW - margin - headPaint.measureText(total), y, headPaint)
+            y += 12f
+            c.drawText("Approximate, excluding taxes, hardware and site changes.", margin, y, mutedPaint)
+            y += 20f
+        }
+
+        val sigTop = pageH - margin - footerSpace - 100f
+        c.drawLine(margin, sigTop - 8f, pageW - margin, sigTop - 8f, linePaint)
+        c.drawText("Client confirmation", margin, sigTop + 6f, headPaint)
+        c.drawText("Measurements and requirements above are confirmed.", margin, sigTop + 20f, mutedPaint)
+        val sigBox = RectF(pageW - margin - 200f, sigTop, pageW - margin, sigTop + 60f)
+        val sig = p.signaturePath?.let { runCatching { android.graphics.BitmapFactory.decodeFile(it) }.getOrNull() }
+        if (sig != null) {
+            val s = minOf(sigBox.width() / sig.width, sigBox.height() / sig.height)
+            val w = sig.width * s
+            val h = sig.height * s
+            val dst = RectF(sigBox.centerX() - w / 2, sigBox.centerY() - h / 2, sigBox.centerX() + w / 2, sigBox.centerY() + h / 2)
+            c.drawBitmap(sig, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+            sig.recycle()
+        }
+        c.drawLine(sigBox.left, sigBox.bottom + 4f, sigBox.right, sigBox.bottom + 4f, headPaint)
+        val who = p.signedBy.ifBlank { p.clientName }.ifBlank { "Client signature" }
+        c.drawText(who, sigBox.left, sigBox.bottom + 16f, bodyPaint)
+        p.signedAt?.let { c.drawText(signFmt.format(Date(it)), sigBox.left, sigBox.bottom + 28f, mutedPaint) }
+        brand.drawFooter(c, margin, pageH - 18f, pageW - 2 * margin, pageLabel)
+    }
+
+    private fun ellipsize(t: String, p: TextPaint, w: Float) =
+        android.text.TextUtils.ellipsize(t, p, w, android.text.TextUtils.TruncateAt.END).toString()
+
+    private val signFmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
 
     private fun exportDir() = File(context.cacheDir, "exports").apply { mkdirs() }
 
@@ -160,6 +266,9 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             val count = "${list.size} item" + if (list.size == 1) "" else "s"
             c.drawText(count, pageW - margin - bodyPaint.measureText(count), y, mutedPaint)
             y += 12f
+            if (area.hasRequirements) {
+                y = drawWrapped(c, area.requirementSummary(), margin + 12f, y - 8f, pageW - 2 * margin - 12f, bodyPaint, maxLines = 3) + 10f
+            }
             val titles = list.joinToString(", ") { it.title }
             y = if (titles.isNotBlank()) {
                 drawWrapped(c, titles, margin + 12f, y - 8f, pageW - 2 * margin - 12f, mutedPaint, maxLines = 2) + 6f

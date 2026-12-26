@@ -167,6 +167,72 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
+    /** One-shot message for the screen to show as a toast. */
+    var message by mutableStateOf<String?>(null)
+
+    /** Saves pending edits, then shares this sketch as DXF (CAD) or SVG in millimetres. */
+    fun exportCad(dxf: Boolean) {
+        if (exporting) return
+        exporting = true
+        container.appScope.launch {
+            try {
+                saveLock.withLock { item?.let { repo.updateRequirement(it) } }
+                val result = withContext(Dispatchers.IO) { container.pdf.exportCad(requirementId, dxf) }
+                if (result != null) {
+                    if (!result.second) message = "No sizes entered yet, so the drawing is not to scale"
+                    container.pdf.share(result.first)
+                }
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
+    /**
+     * Redraws the selected shape so its line lengths match the typed sizes. The scale is taken from the shape's
+     * own measured lines, so it stays about the same size on screen.
+     */
+    fun redrawSelectedToScale() {
+        val s = selected as? ShapeEl ?: return
+        val measured = s.edgeSizes.mapNotNull { (i, m) ->
+            if (i >= s.edgeCount) null else m.toMillimetres()?.takeIf { it > 0 }?.let { i to it }
+        }
+        if (measured.isEmpty()) {
+            message = "Enter at least one size on this shape first"
+            return
+        }
+        val k = measured.map { (i, mm) ->
+            val (a, b) = s.edge(i)
+            Geometry.dist(a, b) / mm
+        }.average().toFloat()
+        if (k <= 0f) return
+        fun mmLen(i: Int): Float? = s.edgeSizes[i]?.toMillimetres()?.takeIf { it > 0 }?.toFloat()?.times(k)
+        fun dir(i: Int): Pt {
+            val (a, b) = s.edge(i)
+            val len = Geometry.dist(a, b)
+            return if (len < 1e-3f) Pt(1f, 0f) else (b - a) * (1f / len)
+        }
+        val pts = s.points
+        val newPts: List<Pt> = if (s.closed && pts.size == 4) {
+            val w = mmLen(0) ?: mmLen(2) ?: Geometry.dist(pts[0], pts[1])
+            val h = mmLen(1) ?: mmLen(3) ?: Geometry.dist(pts[1], pts[2])
+            val p0 = pts[0]
+            val p1 = p0 + dir(0) * w
+            val p2 = p1 + dir(1) * h
+            val p3 = p0 + dir(1) * h
+            listOf(p0, p1, p2, p3)
+        } else {
+            val out = mutableListOf(pts[0])
+            for (i in 0 until pts.size - 1) {
+                val len = mmLen(i) ?: Geometry.dist(pts[i], pts[i + 1])
+                out += out.last() + dir(i) * len
+            }
+            out
+        }
+        commit(replace(s.copy(points = newPts)))
+        message = "Redrawn to scale"
+    }
+
     fun updateDetails(title: String, notes: String) {
         val current = item ?: return
         item = current.copy(title = title.ifBlank { current.title }, notes = notes)

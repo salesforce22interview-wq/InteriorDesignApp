@@ -339,7 +339,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 is DimensionEl -> el.size?.let { out += "Dimension: ${it.display()}" }
                 is MarkerEl -> {
                     val note = if (el.note.isNotBlank()) ": ${el.note}" else ""
-                    out += "${el.type.label} (${el.type.code})$note"
+                    out += "${el.kind.label} (${el.kind.code})$note"
                 }
                 else -> Unit
             }

@@ -85,7 +85,7 @@ object ProjectSummary {
                     out += "$name: $sizes$area"
                 }
                 is DimensionEl -> el.size?.let { out += "Offset: ${it.display()}" }
-                is MarkerEl -> out += el.type.label + if (el.note.isNotBlank()) ": ${el.note}" else ""
+                is MarkerEl -> out += el.kind.label + if (el.note.isNotBlank()) ": ${el.note}" else ""
                 else -> Unit
             }
         }

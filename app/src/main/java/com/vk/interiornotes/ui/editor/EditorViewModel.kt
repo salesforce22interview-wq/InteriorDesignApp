@@ -290,7 +290,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     fun setMarkerNote(markerId: String, type: MarkerType, note: String) {
         val m = drawing.elements.firstOrNull { it.id == markerId } as? MarkerEl ?: return
-        commit(replace(m.copy(type = type, note = note.trim())))
+        commit(replace(m.copy(kind = type, note = note.trim())))
     }
 
     fun shapeById(id: String) = drawing.elements.firstOrNull { it.id == id } as? ShapeEl
@@ -439,7 +439,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                     selectedId = hit.id
                     dialog = EditorDialog.EditMarker(hit.id)
                 } else {
-                    val m = MarkerEl(at = p, type = activeMarkerType)
+                    val m = MarkerEl(at = p, kind = activeMarkerType)
                     add(m)
                 }
             }

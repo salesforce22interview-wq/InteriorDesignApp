@@ -31,9 +31,9 @@ class FeaturesTest {
     }
 
     @Test fun markerSurvivesJson() {
-        val d = Drawing(elements = listOf(MarkerEl(at = Pt(10f, 20f), type = MarkerType.AC, note = "7 ft high")))
+        val d = Drawing(elements = listOf(MarkerEl(at = Pt(10f, 20f), kind = MarkerType.AC, note = "7 ft high")))
         val back = Drawing.fromJson(d.toJson()).elements.single() as MarkerEl
-        assertEquals(MarkerType.AC, back.type)
+        assertEquals(MarkerType.AC, back.kind)
         assertEquals("7 ft high", back.note)
     }
 

@@ -170,7 +170,7 @@ enum class MarkerType(val label: String, val code: String, val colorHex: String)
 data class MarkerEl(
     override val id: String = newId(),
     val at: Pt,
-    val type: MarkerType,
+    val kind: MarkerType,
     val note: String = "",
 ) : Element()
 

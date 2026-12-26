@@ -56,7 +56,7 @@ object CadExporter {
                 is InkEl -> el.points.zipWithNext().forEach { (a, b) -> segs += Seg(a, b, "PEN") }
                 is MarkerEl -> {
                     rings += Ring(el.at, 0.0, "MARKERS")
-                    val txt = el.type.code + if (el.note.isNotBlank()) " ${el.note}" else ""
+                    val txt = el.kind.code + if (el.note.isNotBlank()) " ${el.note}" else ""
                     labels += Label(el.at, txt, "MARKERS")
                 }
             }

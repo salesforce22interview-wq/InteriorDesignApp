@@ -321,7 +321,7 @@ private fun BottomPanel(vm: EditorViewModel) {
                         is DimensionEl -> "Size line" + (sel.size?.let { ": ${it.display()}" } ?: "")
                         is TextEl -> "Text"
                         is InkEl -> "Pen mark"
-                        is MarkerEl -> "${sel.type.label} (${sel.type.code})"
+                        is MarkerEl -> "${sel.kind.label} (${sel.kind.code})"
                     }
                     Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -495,7 +495,7 @@ private fun LabelDialog(initial: String, onDismiss: () -> Unit, onSave: (String)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MarkerDialog(initial: MarkerEl, onDismiss: () -> Unit, onSave: (MarkerType, String) -> Unit) {
-    var type by remember { mutableStateOf(initial.type) }
+    var type by remember { mutableStateOf(initial.kind) }
     var note by remember { mutableStateOf(initial.note) }
     AlertDialog(
         onDismissRequest = onDismiss,

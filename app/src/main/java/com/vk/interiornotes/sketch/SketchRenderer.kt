@@ -216,7 +216,7 @@ class SketchRenderer(private val density: Float) {
         val cx = t.sx(m.at.x)
         val cy = t.sy(m.at.y)
         val r = dp(13f)
-        val bg = Color.parseColor(m.type.colorHex)
+        val bg = Color.parseColor(m.kind.colorHex)
         fill.color = Color.WHITE
         canvas.drawCircle(cx, cy, r + dp(2.5f), fill)
         fill.color = bg
@@ -229,9 +229,9 @@ class SketchRenderer(private val density: Float) {
         }
         text.textSize = dp(9.5f)
         text.color = Color.WHITE
-        val tw = text.measureText(m.type.code)
+        val tw = text.measureText(m.kind.code)
         val fm = text.fontMetrics
-        canvas.drawText(m.type.code, cx - tw / 2, cy - (fm.ascent + fm.descent) / 2, text)
+        canvas.drawText(m.kind.code, cx - tw / 2, cy - (fm.ascent + fm.descent) / 2, text)
         if (m.note.isNotBlank()) {
             drawLabelBox(canvas, m.note, cx, cy + r + dp(12f), bg, anchorCenter = true, small = true)
         }

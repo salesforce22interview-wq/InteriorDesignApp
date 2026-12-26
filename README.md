@@ -2,7 +2,9 @@
 
 Requirement-gathering app for interior designers on client site visits. Everything is stored on the phone (works offline).
 
-- **Projects** (e.g. "Ram Sir's Flat – Sayuk") with client, site, phone and notes.
+- **Projects** (e.g. "Ram Sir's Flat – Sayuk") with flat owner name, contact number, email, location name and notes.
+- **Map location** per project: "I'm here" (GPS on site), pick in Google Maps and *Share → Interior Site Notes*, or paste
+  a maps link (short `maps.app.goo.gl` links are expanded). "Open map" later opens it in any maps app.
 - **Rooms / folders** inside a project: MBR, CBR, Guest Bedroom, Kitchen, Living Room… or a custom name.
 - **Items** inside a room (auto-named Wall A, Wall B…), captured from the camera, the gallery or a blank sketch sheet.
 - **Sketch tools**
@@ -12,6 +14,8 @@ Requirement-gathering app for interior designers on client site visits. Everythi
   - *Size line*: offset dimensions such as window top to ceiling; ends snap to corners and wall lines.
   - *Text* and *Pen* for notes and free marks on photos.
   - *Select*: tap any line to enter its size; drag corners (right angles are kept); label shapes (Window, Wardrobe…).
+  - All tools work on top of photos. *Fade photo* lightens the picture so lines stand out; turn off
+    *Auto-straighten* to follow walls photographed at an angle.
 - **Sizes**: value plus a unit dropdown (mm, cm, m, inch, feet, feet+inch). Fractions like 2½ or 2 1/2 work. Sizes are
   also stored as millimetres for future 2D/3D generation.
 - **PDF export**: share a whole project or one room (cover page + one page per item with its sketch and size list).

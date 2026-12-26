@@ -1,0 +1,237 @@
+package com.vk.interiornotes.ui.projects
+
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.vk.interiornotes.appContainer
+import com.vk.interiornotes.data.ProjectEntity
+import com.vk.interiornotes.util.DeviceLocation
+import com.vk.interiornotes.util.MapLinks
+import com.vk.interiornotes.util.MapPoint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (ProjectEntity) -> Unit) {
+    val container = appContainer()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var name by remember { mutableStateOf(initial.name) }
+    var owner by remember { mutableStateOf(initial.clientName) }
+    var phone by remember { mutableStateOf(initial.phone) }
+    var email by remember { mutableStateOf(initial.email) }
+    var locationName by remember { mutableStateOf(initial.site) }
+    var notes by remember { mutableStateOf(initial.notes) }
+    var point by remember {
+        mutableStateOf(if (initial.mapLat != null && initial.mapLng != null) MapPoint(initial.mapLat, initial.mapLng) else null)
+    }
+    var link by remember { mutableStateOf(initial.mapLink) }
+    var locating by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        container.projectFormOpen = true
+        onDispose { container.projectFormOpen = false }
+    }
+
+    // A place shared from Google Maps while this form is open fills the map location here.
+    val shared = container.sharedPlace
+    LaunchedEffect(shared) {
+        if (shared == null) return@LaunchedEffect
+        container.sharedPlace = null
+        shared.point?.let { point = it }
+        shared.link?.let { link = it }
+        if (locationName.isBlank() && !shared.name.isNullOrBlank()) locationName = shared.name
+    }
+
+    // Pasted links: read coordinates directly or by expanding short links.
+    LaunchedEffect(link) {
+        val url = MapLinks.extractUrl(link) ?: return@LaunchedEffect
+        MapLinks.parseCoords(url)?.let { point = it; return@LaunchedEffect }
+        delay(500)
+        resolving = true
+        MapLinks.resolve(url)?.let { point = it }
+        resolving = false
+    }
+
+    fun locateNow() {
+        if (!DeviceLocation.isEnabled(context)) {
+            Toast.makeText(context, "Turn on Location (GPS) in quick settings first", Toast.LENGTH_LONG).show()
+            return
+        }
+        locating = true
+        scope.launch {
+            val p = DeviceLocation.current(context)
+            locating = false
+            if (p != null) point = p
+            else Toast.makeText(context, "Couldn't get a GPS fix. Step near a window and try again.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) locateNow()
+        else Toast.makeText(context, "Location permission is needed to use your current location", Toast.LENGTH_LONG).show()
+    }
+
+    val words = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id == 0L) "New project" else "Edit project") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Project name *") },
+                    placeholder = { Text("Ram Sir's Flat – Sayuk") }, singleLine = true, keyboardOptions = words,
+                    modifier = Modifier.fillMaxWidth())
+
+                Text("Flat owner", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+                OutlinedTextField(owner, { owner = it }, label = { Text("Owner name") }, singleLine = true,
+                    keyboardOptions = words, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(phone, { phone = it }, label = { Text("Contact number") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(email, { email = it }, label = { Text("Email (optional)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Location", style = MaterialTheme.typography.labelLarge)
+                OutlinedTextField(locationName, { locationName = it }, label = { Text("Location name") },
+                    placeholder = { Text("Sayuk, Gachibowli – Flat 502") }, singleLine = true, keyboardOptions = words,
+                    modifier = Modifier.fillMaxWidth())
+
+                MapLocationCard(
+                    point = point,
+                    link = link,
+                    busy = locating || resolving || container.resolvingSharedPlace,
+                    busyText = if (locating) "Getting GPS location…" else "Reading map link…",
+                    onOpen = { MapLinks.open(context, point, link, locationName.ifBlank { name }) },
+                    onClear = { point = null; link = "" },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        },
+                        enabled = !locating,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
+                        Text("I'm here", Modifier.padding(start = 6.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            Toast.makeText(context, "Find the flat, tap Share → Interior Site Notes", Toast.LENGTH_LONG).show()
+                            MapLinks.openForPicking(context, locationName, point)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Map, null, Modifier.size(18.dp))
+                        Text("Google Maps", Modifier.padding(start = 6.dp))
+                    }
+                }
+                Text(
+                    "\"I'm here\" saves your current GPS position. \"Google Maps\" opens Maps: pick the building, tap " +
+                        "Share and choose Interior Site Notes. You can also paste a maps link below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(link, { link = it.trim() }, label = { Text("Google Maps link (optional)") },
+                    placeholder = { Text("https://maps.app.goo.gl/…") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notes (budget, style, timeline…)") },
+                    minLines = 2, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = {
+                onSave(
+                    initial.copy(
+                        name = name.trim(), clientName = owner.trim(), phone = phone.trim(), email = email.trim(),
+                        site = locationName.trim(), mapLat = point?.lat, mapLng = point?.lng, mapLink = link.trim(),
+                        notes = notes.trim(),
+                    )
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun MapLocationCard(
+    point: MapPoint?,
+    link: String,
+    busy: Boolean,
+    busyText: String,
+    onOpen: () -> Unit,
+    onClear: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Icon(Icons.Default.Place, null, tint = MaterialTheme.colorScheme.secondary)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                val title = when {
+                    busy -> busyText
+                    point != null -> "Map location saved"
+                    link.isNotBlank() -> "Map link saved"
+                    else -> "No map location yet"
+                }
+                Text(title, style = MaterialTheme.typography.bodyMedium)
+                val detail = point?.display() ?: link.takeIf { it.isNotBlank() }
+                if (detail != null && !busy) Text(detail, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!busy && (point != null || link.isNotBlank())) {
+                TextButton(onClick = onOpen) { Text("Open") }
+                IconButton(onClick = onClear) { Icon(Icons.Default.Close, "Clear location") }
+            }
+        }
+    }
+}

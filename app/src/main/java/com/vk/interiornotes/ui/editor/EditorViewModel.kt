@@ -57,6 +57,10 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     var selectedId by mutableStateOf<String?>(null); private set
     var dialog by mutableStateOf<EditorDialog?>(null)
 
+    /** Off for walls photographed at an angle, where lines should follow the photo, not the screen axes. */
+    var autoStraighten by mutableStateOf(true)
+    val hasPhoto: Boolean get() = item?.photoPath != null
+
     // In-progress gestures (page coordinates)
     val corners = mutableStateListOf<Pt>()
     var cornerPreview by mutableStateOf<Pt?>(null); private set
@@ -80,7 +84,6 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             item = r
             drawing = Drawing.fromJson(r.drawingJson)
             if (r.photoPath != null) {
-                tool = Tool.SELECT
                 photo = withContext(Dispatchers.IO) { PhotoStore.load(r.photoPath, 2400) }
             }
         }
@@ -163,6 +166,10 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     fun clearSelection() { selectedId = null }
 
+    fun togglePhotoFade() {
+        commit(drawing.copy(photoFade = if (drawing.photoFade > 0f) 0f else 0.45f))
+    }
+
     // ---------------- Sizes, labels, text ----------------
 
     fun setEdgeSize(shapeId: String, edge: Int, m: Measurement?) {
@@ -205,7 +212,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         cornerPreview = null
         val minPts = if (closed) 3 else 2
         if (pts.size < minPts) return
-        add(ShapeEl(points = Geometry.straighten(pts, closed), closed = closed))
+        add(ShapeEl(points = if (autoStraighten) Geometry.straighten(pts, closed) else pts, closed = closed))
     }
 
     // ---------------- Gestures (page coordinates; tol = touch radius in page units) ----------------
@@ -247,7 +254,10 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             Tool.CORNERS -> cornerPreview = snapCorner(p, tol)
             Tool.DRAW, Tool.PEN -> stroke.add(p)
             Tool.RECT -> dragB = snapToVertex(p, tol) ?: p
-            Tool.DIMENSION -> dragA?.let { a -> dragB = Geometry.axisSnap(a, snapForDimension(p, tol)) }
+            Tool.DIMENSION -> dragA?.let { a ->
+                val b = snapForDimension(p, tol)
+                dragB = if (autoStraighten) Geometry.axisSnap(a, b) else b
+            }
             Tool.TEXT -> Unit
         }
     }
@@ -267,7 +277,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val pts = stroke.toList()
                 stroke.clear()
                 if (tap) { handleTap(p, tol); return }
-                Geometry.strokeToShape(pts)?.let { add(ShapeEl(points = it.points, closed = it.closed)) }
+                Geometry.strokeToShape(pts, autoStraighten)?.let { add(ShapeEl(points = it.points, closed = it.closed)) }
             }
             Tool.PEN -> {
                 val pts = stroke.toList()
@@ -448,7 +458,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         if (corners.size >= 3 && Geometry.dist(p, corners.first()) <= tol) return corners.first()
         snapToVertex(p, tol)?.let { return it }
         corners.forEach { if (Geometry.dist(it, p) <= tol) return it }
-        return corners.lastOrNull()?.let { Geometry.axisSnap(it, p) } ?: p
+        val last = corners.lastOrNull() ?: return p
+        return if (autoStraighten) Geometry.axisSnap(last, p) else p
     }
 
     /** Dimension ends stick to corners first, then to the nearest point on a wall / window line. */

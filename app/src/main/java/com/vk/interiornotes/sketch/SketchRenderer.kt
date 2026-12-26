@@ -80,6 +80,10 @@ class SketchRenderer(private val density: Float) {
         val page = RectF(t.sx(0f), t.sy(0f), t.sx(drawing.width), t.sy(drawing.height))
         if (photo != null) {
             canvas.drawBitmap(photo, null, page, Paint(Paint.FILTER_BITMAP_FLAG))
+            if (drawing.photoFade > 0f) {
+                fill.color = Color.argb((drawing.photoFade.coerceIn(0f, 1f) * 255).toInt(), 255, 255, 255)
+                canvas.drawRect(page, fill)
+            }
             return
         }
         fill.color = Color.WHITE

@@ -1,14 +1,20 @@
 package com.vk.interiornotes
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.vk.interiornotes.data.AppDatabase
 import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.util.MapLinks
 import com.vk.interiornotes.util.PdfExporter
 import com.vk.interiornotes.util.PhotoStore
 import com.vk.interiornotes.util.Prefs
+import com.vk.interiornotes.util.SharedPlace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class InteriorApp : Application() {
     lateinit var container: AppContainer
@@ -27,4 +33,23 @@ class AppContainer(app: Application) {
     val photos = PhotoStore(app)
     val prefs = Prefs(app)
     val pdf = PdfExporter(app, repository)
+
+    /** A place shared from a maps app, waiting to be attached to a project. */
+    var sharedPlace by mutableStateOf<SharedPlace?>(null)
+    var resolvingSharedPlace by mutableStateOf(false)
+        private set
+
+    /** True while a project form is open; it takes shared places directly instead of the global picker. */
+    var projectFormOpen by mutableStateOf(false)
+
+    fun onSharedText(text: String) {
+        resolvingSharedPlace = true
+        appScope.launch {
+            val place = runCatching { MapLinks.fromSharedText(text) }.getOrNull()
+            launch(Dispatchers.Main) {
+                resolvingSharedPlace = false
+                sharedPlace = place ?: SharedPlace(name = text.take(80), link = null, point = null)
+            }
+        }
+    }
 }

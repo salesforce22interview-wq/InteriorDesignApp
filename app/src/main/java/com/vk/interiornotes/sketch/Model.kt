@@ -145,12 +145,16 @@ data class InkEl(
     val points: List<Pt>,
 ) : Element()
 
-/** Page coordinates: for photos width/height are the image pixels, for blank sketches a virtual sheet. */
+/**
+ * Page coordinates: for photos width/height are the image pixels, for blank sketches a virtual sheet.
+ * [photoFade] (0..1) washes the photo out so sketch lines stand out.
+ */
 @Serializable
 data class Drawing(
     val width: Float = BLANK_WIDTH,
     val height: Float = BLANK_HEIGHT,
     val elements: List<Element> = emptyList(),
+    val photoFade: Float = 0f,
 ) {
     fun toJson(): String = json.encodeToString(serializer(), this)
 

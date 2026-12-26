@@ -163,7 +163,7 @@ object Geometry {
      * Turns a rough finger stroke into clean corners: simplify, detect whether it was closed, drop
      * near-straight vertices, then snap edges to horizontal / vertical.
      */
-    fun strokeToShape(stroke: List<Pt>): StrokeShape? {
+    fun strokeToShape(stroke: List<Pt>, snapToAxes: Boolean = true): StrokeShape? {
         if (stroke.size < 2) return null
         val b = bounds(stroke)
         val diag = hypot(b[2] - b[0], b[3] - b[1])
@@ -174,7 +174,7 @@ object Geometry {
         pts = removeCollinear(pts, closed, turnDeg = 25.0, minEdge = diag * 0.06f)
         if (closed && pts.size < 3) return null
         if (pts.size < 2) return null
-        return StrokeShape(straighten(pts, closed), closed)
+        return StrokeShape(if (snapToAxes) straighten(pts, closed) else pts, closed)
     }
 
     /** Snaps [p] so the segment from [from] is exactly horizontal / vertical when it is close to it. */

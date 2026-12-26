@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Opacity
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -149,6 +150,8 @@ private fun HintBanner(vm: EditorViewModel, modifier: Modifier) {
     val text = when {
         vm.tool == Tool.CORNERS && vm.corners.size >= 3 -> "Tap the green point or \"Close shape\" to finish."
         sel is ShapeEl -> "Tap any line (the orange + marks) to enter its size."
+        vm.hasPhoto && vm.tool == Tool.DRAW && vm.drawing.elements.isEmpty() ->
+            "Sketch on the photo: trace the wall, window or wardrobe with one finger, then tap lines to add sizes."
         else -> vm.tool.hint
     }
     Surface(
@@ -288,6 +291,25 @@ private fun BottomPanel(vm: EditorViewModel) {
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = vm::clearSelection) { Text("Done") }
                 }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Options:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilterChip(
+                    selected = vm.autoStraighten,
+                    onClick = { vm.autoStraighten = !vm.autoStraighten },
+                    label = { Text("Auto-straighten") },
+                    leadingIcon = { Icon(Icons.Default.Straighten, null) },
+                )
+                if (vm.hasPhoto) FilterChip(
+                    selected = vm.drawing.photoFade > 0f,
+                    onClick = vm::togglePhotoFade,
+                    label = { Text("Fade photo") },
+                    leadingIcon = { Icon(Icons.Default.Opacity, null) },
+                )
             }
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),

@@ -5,6 +5,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/**
+ * [clientName] is the flat owner, [site] the location name (e.g. "Sayuk, Gachibowli"). [mapLat]/[mapLng] come
+ * from GPS or a Google Maps link; [mapLink] keeps the shared link when coordinates could not be read from it.
+ */
 @Entity(tableName = "projects")
 data class ProjectEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -12,10 +16,16 @@ data class ProjectEntity(
     val clientName: String = "",
     val site: String = "",
     val phone: String = "",
+    val email: String = "",
+    val mapLat: Double? = null,
+    val mapLng: Double? = null,
+    val mapLink: String = "",
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-)
+) {
+    val hasMapLocation: Boolean get() = (mapLat != null && mapLng != null) || mapLink.isNotBlank()
+}
 
 /** A room / area folder inside a project, e.g. "Master Bedroom (MBR)". */
 @Entity(
@@ -63,6 +73,8 @@ data class ProjectWithCount(
     val name: String,
     val clientName: String,
     val site: String,
+    val mapLat: Double?,
+    val mapLink: String,
     val updatedAt: Long,
     val areaCount: Int,
 )

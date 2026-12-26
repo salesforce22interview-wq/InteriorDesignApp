@@ -1,5 +1,7 @@
 package com.vk.interiornotes.ui.project
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +22,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +69,8 @@ import com.vk.interiornotes.ui.common.ConfirmDialog
 import com.vk.interiornotes.ui.common.EmptyState
 import com.vk.interiornotes.ui.common.TextInputDialog
 import com.vk.interiornotes.ui.projects.ProjectDialog
+import com.vk.interiornotes.util.MapLinks
+import com.vk.interiornotes.util.MapPoint
 import kotlinx.coroutines.launch
 
 val AREA_PRESETS = listOf(
@@ -116,16 +124,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            project?.let { p ->
-                val info = listOf(p.clientName, p.site, p.phone).filter { it.isNotBlank() }.joinToString(" • ")
-                if (info.isNotEmpty() || p.notes.isNotBlank()) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        if (info.isNotEmpty()) Text(info, style = MaterialTheme.typography.bodyMedium)
-                        if (p.notes.isNotBlank()) Text(p.notes, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            project?.let { p -> ProjectInfoCard(p, onEdit = { editingProject = p }) }
             val list = areas
             when {
                 list == null -> Unit
@@ -177,6 +176,66 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             onDismiss = { deleting = null },
             onConfirm = { deleting = null; scope.launch { repo.deleteArea(a.id) } },
         )
+    }
+}
+
+@Composable
+private fun ProjectInfoCard(p: ProjectEntity, onEdit: () -> Unit) {
+    val context = LocalContext.current
+    val point = if (p.mapLat != null && p.mapLng != null) MapPoint(p.mapLat, p.mapLng) else null
+    val empty = p.clientName.isBlank() && p.phone.isBlank() && p.email.isBlank() && p.site.isBlank() && !p.hasMapLocation
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(vertical = 6.dp)) {
+            if (empty) {
+                InfoRow(Icons.Default.Person, "Add flat owner, contact and map location", muted = true, onClick = onEdit)
+            }
+            if (p.clientName.isNotBlank()) InfoRow(Icons.Default.Person, p.clientName)
+            if (p.phone.isNotBlank()) InfoRow(Icons.Default.Call, p.phone, onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${p.phone}"))) }
+            })
+            if (p.email.isNotBlank()) InfoRow(Icons.Default.Email, p.email, onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${p.email}"))) }
+            })
+            if (p.site.isNotBlank() || p.hasMapLocation) {
+                InfoRow(
+                    Icons.Default.Place,
+                    p.site.ifBlank { point?.display() ?: "Map location" },
+                    action = if (p.hasMapLocation) "Open map" else "Add map",
+                    onClick = {
+                        if (p.hasMapLocation) MapLinks.open(context, point, p.mapLink, p.site.ifBlank { p.name }) else onEdit()
+                    },
+                )
+            }
+            if (p.notes.isNotBlank()) Text(
+                p.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    action: String? = null,
+    muted: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = if (muted || onClick == null) MaterialTheme.colorScheme.onSurface.copy(alpha = if (muted) 0.6f else 1f)
+            else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
+        if (action != null) Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
     }
 }
 

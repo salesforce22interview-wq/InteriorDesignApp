@@ -95,11 +95,17 @@ class PdfExporter(private val context: Context, private val repo: Repository) {
         y += 26f
         c.drawLine(margin, y, pageW - margin, y, linePaint)
         y += 22f
-        for ((k, v) in listOf("Client" to p.clientName, "Site" to p.site, "Phone" to p.phone)) {
+        val mapText = when {
+            p.mapLat != null && p.mapLng != null -> MapLinks.webUrl(MapPoint(p.mapLat, p.mapLng))
+            else -> p.mapLink
+        }
+        val rows = listOf(
+            "Owner" to p.clientName, "Phone" to p.phone, "Email" to p.email, "Location" to p.site, "Map" to mapText,
+        )
+        for ((k, v) in rows) {
             if (v.isBlank()) continue
             c.drawText("$k:", margin, y, headPaint)
-            c.drawText(v, margin + 70f, y, bodyPaint)
-            y += 18f
+            y = drawWrapped(c, v, margin + 70f, y - 10f, pageW - 2 * margin - 70f, bodyPaint, maxLines = 2) + 14f
         }
         if (p.notes.isNotBlank()) {
             y += 6f

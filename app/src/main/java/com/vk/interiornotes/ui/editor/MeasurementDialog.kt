@@ -74,7 +74,7 @@ fun MeasurementDialog(
                     ExposedDropdownMenuBox(
                         expanded = unitMenu,
                         onExpandedChange = { unitMenu = it },
-                        modifier = Modifier.width(132.dp),
+                        modifier = Modifier.width(112.dp),
                     ) {
                         OutlinedTextField(
                             value = unit.short,
@@ -88,7 +88,7 @@ fun MeasurementDialog(
                         ExposedDropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
                             LengthUnit.entries.forEach { u ->
                                 DropdownMenuItem(
-                                    text = { Text("${u.label} (${u.short})") },
+                                    text = { Text(u.short) },
                                     onClick = { unit = u; unitMenu = false },
                                 )
                             }

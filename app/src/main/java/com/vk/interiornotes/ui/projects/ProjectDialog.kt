@@ -129,7 +129,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     placeholder = { Text("Ram Sir's Flat – Sayuk") }, singleLine = true, keyboardOptions = words,
                     modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(measuredBy, { measuredBy = it }, label = { Text("Measurements taken by") },
-                    placeholder = { Text("Your name or team member") }, singleLine = true, keyboardOptions = words,
+                    placeholder = { Text("Your name") }, singleLine = true, keyboardOptions = words,
                     leadingIcon = { Icon(Icons.Default.Straighten, null) }, modifier = Modifier.fillMaxWidth())
 
                 Text("Flat owner", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))

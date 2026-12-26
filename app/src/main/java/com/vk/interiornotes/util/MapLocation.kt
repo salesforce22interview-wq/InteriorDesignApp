@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -122,26 +123,49 @@ object MapLinks {
 }
 
 object DeviceLocation {
-    /** Current position from GPS (or network), falling back to the last known fix. Needs location permission. */
+    /** Fast current position: uses a recent fix if available, otherwise races fused/network/GPS (6s max). */
     @SuppressLint("MissingPermission")
-    suspend fun current(context: Context, timeoutMs: Long = 20_000): MapPoint? {
+    suspend fun current(context: Context, timeoutMs: Long = 6_000): MapPoint? {
         val lm = context.getSystemService(LocationManager::class.java) ?: return null
-        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-        if (providers.isEmpty()) return null
+        val candidates = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+        }.filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        if (candidates.isEmpty()) return null
+
+        val lastBest = candidates.mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+            .maxByOrNull { it.time }
+        if (lastBest != null && System.currentTimeMillis() - lastBest.time < 120_000) {
+            return MapPoint(lastBest.latitude, lastBest.longitude)
+        }
+
         val fresh = withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<MapPoint?> { cont ->
-                val signal = CancellationSignal()
-                cont.invokeOnCancellation { signal.cancel() }
-                LocationManagerCompat.getCurrentLocation(
-                    lm, providers.first(), signal, ContextCompat.getMainExecutor(context),
-                ) { loc -> if (cont.isActive) cont.resume(loc?.let { MapPoint(it.latitude, it.longitude) }) }
+                val signals = candidates.map { CancellationSignal() }
+                var remaining = candidates.size
+                cont.invokeOnCancellation { signals.forEach { it.cancel() } }
+                candidates.forEachIndexed { idx, provider ->
+                    runCatching {
+                        LocationManagerCompat.getCurrentLocation(
+                            lm, provider, signals[idx], ContextCompat.getMainExecutor(context),
+                        ) { loc ->
+                            remaining--
+                            if (loc != null && cont.isActive) {
+                                signals.forEach { it.cancel() }
+                                cont.resume(MapPoint(loc.latitude, loc.longitude))
+                            } else if (remaining <= 0 && cont.isActive) {
+                                cont.resume(null)
+                            }
+                        }
+                    }.onFailure {
+                        remaining--
+                        if (remaining <= 0 && cont.isActive) cont.resume(null)
+                    }
+                }
             }
         }
-        if (fresh != null) return fresh
-        return providers.firstNotNullOfOrNull { p ->
-            runCatching { lm.getLastKnownLocation(p) }.getOrNull()?.let { MapPoint(it.latitude, it.longitude) }
-        }
+        return fresh ?: lastBest?.let { MapPoint(it.latitude, it.longitude) }
     }
 
     fun isEnabled(context: Context): Boolean {

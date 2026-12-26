@@ -242,13 +242,17 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     /** Returns false when the touch is not used by the tool, so the canvas pans instead. */
     fun onDown(p: Pt, tol: Float): Boolean {
-        // Corner handles of the selected shape can be dragged with any tool, right after drawing it.
-        val canGrabHandles = tool != Tool.TEXT && !(tool == Tool.CORNERS && corners.isNotEmpty())
-        if (canGrabHandles && startHandleDrag(p, tol * 1.3f)) return true
+        // Handles and edges of the selected element can be dragged right after drawing, without switching tools.
+        val canGrabSelected = tool != Tool.TEXT && !(tool == Tool.CORNERS && corners.isNotEmpty())
+        if (canGrabSelected && startSelectedDrag(p, tol)) return true
         when (tool) {
             Tool.SELECT -> {
                 val hit = hitTest(p, tol)
-                if (hit != null && hit.id == selectedId) { startDrag(Drag.Move(hit.id, p, hit)); return true }
+                if (hit != null) {
+                    selectedId = hit.id
+                    startDrag(Drag.Move(hit.id, p, hit))
+                    return true
+                }
                 return false
             }
             Tool.CORNERS -> { cornerPreview = snapCorner(p, tol); return true }
@@ -259,17 +263,36 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
-    private fun startHandleDrag(p: Pt, radius: Float): Boolean {
-        when (val sel = selected) {
+    private fun startSelectedDrag(p: Pt, tol: Float): Boolean {
+        val sel = selected ?: return false
+        val handleRadius = tol * 1.3f
+        when (sel) {
             is ShapeEl -> {
-                val idx = sel.points.indices.minByOrNull { Geometry.dist(sel.points[it], p) } ?: return false
-                if (Geometry.dist(sel.points[idx], p) <= radius) { startDrag(Drag.Vertex(sel.id, idx)); return true }
+                val idx = sel.points.indices.minByOrNull { Geometry.dist(sel.points[it], p) }
+                if (idx != null && Geometry.dist(sel.points[idx], p) <= handleRadius) {
+                    startDrag(Drag.Vertex(sel.id, idx)); return true
+                }
+                if (tool != Tool.DIMENSION) {
+                    val onEdge = (0 until sel.edgeCount).any { i ->
+                        val (a, b) = sel.edge(i)
+                        Geometry.distToSegment(p, a, b) <= tol
+                    }
+                    if (onEdge) { startDrag(Drag.Move(sel.id, p, sel)); return true }
+                }
             }
             is DimensionEl -> {
-                if (Geometry.dist(sel.a, p) <= radius) { startDrag(Drag.DimEnd(sel.id, true)); return true }
-                if (Geometry.dist(sel.b, p) <= radius) { startDrag(Drag.DimEnd(sel.id, false)); return true }
+                if (Geometry.dist(sel.a, p) <= handleRadius) { startDrag(Drag.DimEnd(sel.id, true)); return true }
+                if (Geometry.dist(sel.b, p) <= handleRadius) { startDrag(Drag.DimEnd(sel.id, false)); return true }
+                if (Geometry.distToSegment(p, sel.a, sel.b) <= tol) { startDrag(Drag.Move(sel.id, p, sel)); return true }
             }
-            else -> Unit
+            is TextEl -> {
+                if (Geometry.dist(sel.at, p) <= tol * 1.5f) { startDrag(Drag.Move(sel.id, p, sel)); return true }
+            }
+            is InkEl -> {
+                if (tool != Tool.DIMENSION && sel.points.zipWithNext().any { (a, b) -> Geometry.distToSegment(p, a, b) <= tol }) {
+                    startDrag(Drag.Move(sel.id, p, sel)); return true
+                }
+            }
         }
         return false
     }

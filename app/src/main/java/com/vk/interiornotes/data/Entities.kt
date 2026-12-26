@@ -20,6 +20,8 @@ data class ProjectEntity(
     val mapLat: Double? = null,
     val mapLng: Double? = null,
     val mapLink: String = "",
+    /** Team member who took the measurements on site. */
+    val measuredBy: String = "",
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),

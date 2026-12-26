@@ -39,6 +39,7 @@ import com.vk.interiornotes.ui.editor.EditorScreen
 import com.vk.interiornotes.ui.project.ProjectScreen
 import com.vk.interiornotes.ui.projects.ProjectDialog
 import com.vk.interiornotes.ui.projects.ProjectsScreen
+import com.vk.interiornotes.ui.settings.BrandingScreen
 import com.vk.interiornotes.ui.theme.AppTheme
 import com.vk.interiornotes.util.SharedPlace
 import kotlinx.coroutines.launch
@@ -72,7 +73,10 @@ private fun AppNav() {
     val idArg = listOf(navArgument("id") { type = NavType.LongType })
     NavHost(navController = nav, startDestination = "projects") {
         composable("projects") {
-            ProjectsScreen(onOpen = { nav.navigate("project/$it") })
+            ProjectsScreen(onOpen = { nav.navigate("project/$it") }, onBranding = { nav.navigate("branding") })
+        }
+        composable("branding") {
+            BrandingScreen(onBack = { nav.popBackStack() })
         }
         composable("project/{id}", idArg) { entry ->
             ProjectScreen(

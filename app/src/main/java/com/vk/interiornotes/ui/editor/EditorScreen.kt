@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timeline
@@ -128,6 +129,7 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.Undo, "Undo")
                     }
                     IconButton(onClick = vm::redo, enabled = vm.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                    IconButton(onClick = vm::shareAsImage, enabled = !vm.exporting) { Icon(Icons.Default.Share, "Share as image") }
                 },
             )
         },
@@ -149,7 +151,7 @@ private fun HintBanner(vm: EditorViewModel, modifier: Modifier) {
     val sel = vm.selected
     val text = when {
         vm.tool == Tool.CORNERS && vm.corners.size >= 3 -> "Tap the green point or \"Close shape\" to finish."
-        sel is ShapeEl -> "Tap any line (the orange + marks) to enter its size."
+        sel is ShapeEl -> "Drag the round corner handles to adjust. Tap a line (orange +) to enter its size."
         vm.hasPhoto && vm.tool == Tool.DRAW && vm.drawing.elements.isEmpty() ->
             "Sketch on the photo: trace the wall, window or wardrobe with one finger, then tap lines to add sizes."
         else -> vm.tool.hint

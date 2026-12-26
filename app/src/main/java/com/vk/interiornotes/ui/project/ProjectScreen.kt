@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -206,6 +207,7 @@ private fun ProjectInfoCard(p: ProjectEntity, onEdit: () -> Unit) {
                     },
                 )
             }
+            if (p.measuredBy.isNotBlank()) InfoRow(Icons.Default.Straighten, "Measured by ${p.measuredBy}")
             if (p.notes.isNotBlank()) Text(
                 p.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

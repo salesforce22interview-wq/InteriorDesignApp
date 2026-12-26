@@ -32,7 +32,7 @@ class AppContainer(app: Application) {
     val repository = Repository(AppDatabase.create(app))
     val photos = PhotoStore(app)
     val prefs = Prefs(app)
-    val pdf = PdfExporter(app, repository)
+    val pdf = PdfExporter(app, repository, prefs)
 
     /** A place shared from a maps app, waiting to be attached to a project. */
     var sharedPlace by mutableStateOf<SharedPlace?>(null)

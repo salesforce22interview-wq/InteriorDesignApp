@@ -18,7 +18,12 @@ Requirement-gathering app for interior designers on client site visits. Everythi
     *Auto-straighten* to follow walls photographed at an angle.
 - **Sizes**: value plus a unit dropdown (mm, cm, m, inch, feet, feet+inch). Fractions like 2½ or 2 1/2 work. Sizes are
   also stored as millimetres for future 2D/3D generation.
+  - Adjust any shape by dragging its round corner handles in any tool, no need to undo and redraw.
+- **My business** (shop icon on the Projects screen): studio name, designer name, phone, email, website, address and logo.
+  These are printed as a letterhead and footer on every PDF page and shared image.
+- **Measured by**: each project records who took the measurements; it appears on the PDF cover and on every page.
 - **PDF export**: share a whole project or one room (cover page + one page per item with its sketch and size list).
+- **Share as image**: the share icon in the sketch editor sends that item as a branded A4 JPEG (good for WhatsApp).
 
 ## Getting the APK
 

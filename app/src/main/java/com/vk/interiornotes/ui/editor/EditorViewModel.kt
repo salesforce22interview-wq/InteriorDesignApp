@@ -145,6 +145,23 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
+    var exporting by mutableStateOf(false); private set
+
+    /** Saves pending edits, then shares this item as a branded image. */
+    fun shareAsImage() {
+        if (exporting) return
+        exporting = true
+        container.appScope.launch {
+            try {
+                saveLock.withLock { item?.let { repo.updateRequirement(it) } }
+                val file = withContext(Dispatchers.IO) { container.pdf.exportItemImage(requirementId) }
+                if (file != null) container.pdf.share(file)
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
     fun updateDetails(title: String, notes: String) {
         val current = item ?: return
         item = current.copy(title = title.ifBlank { current.title }, notes = notes)
@@ -225,17 +242,11 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     /** Returns false when the touch is not used by the tool, so the canvas pans instead. */
     fun onDown(p: Pt, tol: Float): Boolean {
+        // Corner handles of the selected shape can be dragged with any tool, right after drawing it.
+        val canGrabHandles = tool != Tool.TEXT && !(tool == Tool.CORNERS && corners.isNotEmpty())
+        if (canGrabHandles && startHandleDrag(p, tol * 1.3f)) return true
         when (tool) {
             Tool.SELECT -> {
-                val sel = selected
-                if (sel is ShapeEl) {
-                    val idx = sel.points.indexOfFirst { Geometry.dist(it, p) <= tol }
-                    if (idx >= 0) { startDrag(Drag.Vertex(sel.id, idx)); return true }
-                }
-                if (sel is DimensionEl) {
-                    if (Geometry.dist(sel.a, p) <= tol) { startDrag(Drag.DimEnd(sel.id, true)); return true }
-                    if (Geometry.dist(sel.b, p) <= tol) { startDrag(Drag.DimEnd(sel.id, false)); return true }
-                }
                 val hit = hitTest(p, tol)
                 if (hit != null && hit.id == selectedId) { startDrag(Drag.Move(hit.id, p, hit)); return true }
                 return false
@@ -248,9 +259,25 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
+    private fun startHandleDrag(p: Pt, radius: Float): Boolean {
+        when (val sel = selected) {
+            is ShapeEl -> {
+                val idx = sel.points.indices.minByOrNull { Geometry.dist(sel.points[it], p) } ?: return false
+                if (Geometry.dist(sel.points[idx], p) <= radius) { startDrag(Drag.Vertex(sel.id, idx)); return true }
+            }
+            is DimensionEl -> {
+                if (Geometry.dist(sel.a, p) <= radius) { startDrag(Drag.DimEnd(sel.id, true)); return true }
+                if (Geometry.dist(sel.b, p) <= radius) { startDrag(Drag.DimEnd(sel.id, false)); return true }
+            }
+            else -> Unit
+        }
+        return false
+    }
+
     fun onMove(p: Pt, tol: Float) {
+        if (drag != null) { dragTo(p, tol); return }
         when (tool) {
-            Tool.SELECT -> dragTo(p, tol)
+            Tool.SELECT -> Unit
             Tool.CORNERS -> cornerPreview = snapCorner(p, tol)
             Tool.DRAW, Tool.PEN -> stroke.add(p)
             Tool.RECT -> dragB = snapToVertex(p, tol) ?: p
@@ -263,10 +290,12 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     }
 
     fun onUp(p: Pt, tol: Float, tap: Boolean) {
+        if (drag != null) {
+            if (tap) { cancelDrag(); handleTap(p, tol) } else endDrag()
+            return
+        }
         when (tool) {
-            Tool.SELECT -> {
-                if (tap) { cancelDrag(); handleTap(p, tol) } else endDrag()
-            }
+            Tool.SELECT -> if (tap) handleTap(p, tol)
             Tool.CORNERS -> {
                 val pt = cornerPreview ?: snapCorner(p, tol)
                 cornerPreview = null
@@ -364,9 +393,16 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
-    /** Moves one corner while keeping horizontal / vertical neighbouring edges horizontal / vertical. */
+    /**
+     * Moves one corner. With auto-straighten on, horizontal / vertical neighbouring edges stay horizontal /
+     * vertical (a rectangle is resized); with it off the corner moves freely.
+     */
     private fun moveVertex(s: ShapeEl, i: Int, target: Pt): ShapeEl {
         val pts = s.points.toMutableList()
+        if (!autoStraighten) {
+            pts[i] = target
+            return s.copy(points = pts)
+        }
         val n = pts.size
         val old = pts[i]
         val eps = 0.5f

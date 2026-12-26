@@ -19,7 +19,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,16 +57,23 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProjectsScreen(onOpen: (Long) -> Unit) {
-    val repo = appContainer().repository
+fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
+    val container = appContainer()
+    val repo = container.repository
     val scope = rememberCoroutineScope()
     val projects by remember { repo.observeProjects() }.collectAsState(initial = null)
+    val branding = remember { container.prefs.branding }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var deleting by remember { mutableStateOf<ProjectWithCount?>(null) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Projects") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(branding.title.ifBlank { "Projects" }) },
+                actions = { IconButton(onClick = onBranding) { Icon(Icons.Default.Storefront, "My business") } },
+            )
+        },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { editing = ProjectEntity(name = "") },
@@ -74,6 +83,24 @@ fun ProjectsScreen(onOpen: (Long) -> Unit) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (branding.isEmpty) {
+                Card(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable(onClick = onBranding),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Storefront, null)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text("Add your business details", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Your name, phone, address and logo will appear on every PDF and image you share.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Text("Set up", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             val list = projects
             if (list != null && list.isNotEmpty()) {
                 OutlinedTextField(

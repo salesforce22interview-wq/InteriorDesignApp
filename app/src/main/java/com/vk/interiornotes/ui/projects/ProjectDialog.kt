@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +65,9 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
     var email by remember { mutableStateOf(initial.email) }
     var locationName by remember { mutableStateOf(initial.site) }
     var notes by remember { mutableStateOf(initial.notes) }
+    var measuredBy by remember {
+        mutableStateOf(if (initial.id == 0L && initial.measuredBy.isBlank()) container.prefs.lastMeasuredBy else initial.measuredBy)
+    }
     var point by remember {
         mutableStateOf(if (initial.mapLat != null && initial.mapLng != null) MapPoint(initial.mapLat, initial.mapLng) else null)
     }
@@ -124,6 +128,9 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                 OutlinedTextField(name, { name = it }, label = { Text("Project name *") },
                     placeholder = { Text("Ram Sir's Flat – Sayuk") }, singleLine = true, keyboardOptions = words,
                     modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(measuredBy, { measuredBy = it }, label = { Text("Measurements taken by") },
+                    placeholder = { Text("Your name or team member") }, singleLine = true, keyboardOptions = words,
+                    leadingIcon = { Icon(Icons.Default.Straighten, null) }, modifier = Modifier.fillMaxWidth())
 
                 Text("Flat owner", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
                 OutlinedTextField(owner, { owner = it }, label = { Text("Owner name") }, singleLine = true,
@@ -186,11 +193,12 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
+                if (measuredBy.isNotBlank()) container.prefs.lastMeasuredBy = measuredBy.trim()
                 onSave(
                     initial.copy(
                         name = name.trim(), clientName = owner.trim(), phone = phone.trim(), email = email.trim(),
                         site = locationName.trim(), mapLat = point?.lat, mapLng = point?.lng, mapLink = link.trim(),
-                        notes = notes.trim(),
+                        measuredBy = measuredBy.trim(), notes = notes.trim(),
                     )
                 )
             }) { Text("Save") }

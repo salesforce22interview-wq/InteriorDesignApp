@@ -65,6 +65,30 @@ class PhotoStore(private val context: Context) {
         return result
     }
 
+    /** Saves a picked logo as PNG (keeps transparency), at most [maxSide] px. */
+    fun importLogo(uri: Uri, dest: File, maxSide: Int = 600): Boolean {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return false
+        if (bounds.outWidth <= 0) return false
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        var bmp = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return false
+        val longest = max(bmp.width, bmp.height)
+        if (longest > maxSide) {
+            val s = maxSide.toFloat() / longest
+            val scaled = Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt(), (bmp.height * s).toInt(), true)
+            if (scaled != bmp) bmp.recycle()
+            bmp = scaled
+        }
+        dest.parentFile?.mkdirs()
+        FileOutputStream(dest).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+        return true
+    }
+
     companion object {
         /** Decodes a stored photo, sampled down so its longest side is at most [maxSide]. */
         fun load(path: String, maxSide: Int): Bitmap? {

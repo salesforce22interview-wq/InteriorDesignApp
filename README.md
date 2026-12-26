@@ -1,0 +1,32 @@
+# Interior Site Notes (Android)
+
+Requirement-gathering app for interior designers on client site visits. Everything is stored on the phone (works offline).
+
+- **Projects** (e.g. "Ram Sir's Flat – Sayuk") with client, site, phone and notes.
+- **Rooms / folders** inside a project: MBR, CBR, Guest Bedroom, Kitchen, Living Room… or a custom name.
+- **Items** inside a room (auto-named Wall A, Wall B…), captured from the camera, the gallery or a blank sketch sheet.
+- **Sketch tools**
+  - *Draw*: draw roughly with a finger; corners are detected and near-horizontal/vertical lines are straightened.
+  - *Corners*: tap each corner; tap the green first point to close the shape.
+  - *Box*: drag a rectangle (windows, doors, niches inside a wall).
+  - *Size line*: offset dimensions such as window top to ceiling; ends snap to corners and wall lines.
+  - *Text* and *Pen* for notes and free marks on photos.
+  - *Select*: tap any line to enter its size; drag corners (right angles are kept); label shapes (Window, Wardrobe…).
+- **Sizes**: value plus a unit dropdown (mm, cm, m, inch, feet, feet+inch). Fractions like 2½ or 2 1/2 work. Sizes are
+  also stored as millimetres for future 2D/3D generation.
+- **PDF export**: share a whole project or one room (cover page + one page per item with its sketch and size list).
+
+## Getting the APK
+
+No local Android tools are needed. Every push to `main` runs **.github/workflows/build-apk.yml** on GitHub Actions,
+which runs the unit tests and builds the debug APK. Open the repo's **Actions** tab → latest run → download the
+`InteriorSiteNotes-debug-apk` artifact, unzip it and install `app-debug.apk` on the phone (allow "install unknown apps").
+
+## Code map
+
+- `sketch/Model.kt` – drawing model (shapes, size lines, text, pen), units and size parsing.
+- `sketch/Geometry.kt` – straightening, freehand corner detection, snapping, hit tests.
+- `sketch/SketchRenderer.kt` – single renderer used by the editor, thumbnails and PDF.
+- `ui/editor/` – sketch editor screen, tools, gestures (one finger draws, two fingers zoom/pan), size dialog.
+- `data/` – Room database: projects → areas (rooms) → requirements (items).
+- `util/PdfExporter.kt`, `util/PhotoStore.kt` – PDF export/share and photo import.

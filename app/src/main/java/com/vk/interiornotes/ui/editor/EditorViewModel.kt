@@ -1,0 +1,469 @@
+package com.vk.interiornotes.ui.editor
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.vk.interiornotes.AppContainer
+import com.vk.interiornotes.data.RequirementEntity
+import com.vk.interiornotes.sketch.DimensionEl
+import com.vk.interiornotes.sketch.Drawing
+import com.vk.interiornotes.sketch.Element
+import com.vk.interiornotes.sketch.Geometry
+import com.vk.interiornotes.sketch.InkEl
+import com.vk.interiornotes.sketch.LengthUnit
+import com.vk.interiornotes.sketch.Measurement
+import com.vk.interiornotes.sketch.Pt
+import com.vk.interiornotes.sketch.ShapeEl
+import com.vk.interiornotes.sketch.TextEl
+import com.vk.interiornotes.util.PhotoStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+
+enum class Tool(val title: String, val hint: String) {
+    SELECT("Select", "Tap a line to add its size. Drag corners to adjust. One finger pans, two fingers zoom."),
+    CORNERS("Corners", "Tap each corner of the wall. Tap the green first point to close the shape."),
+    DRAW("Draw", "Draw the shape roughly with one finger; it is straightened automatically."),
+    RECT("Box", "Drag to draw a rectangle, e.g. a window or a door inside a wall."),
+    DIMENSION("Size line", "Drag between two points (e.g. window top to ceiling) to add an offset size."),
+    TEXT("Text", "Tap where the note should go."),
+    PEN("Pen", "Free marks on the photo; these are not straightened."),
+}
+
+sealed interface EditorDialog {
+    data class EdgeSize(val shapeId: String, val edge: Int) : EditorDialog
+    data class DimSize(val dimId: String) : EditorDialog
+    data class EditText(val textId: String?, val at: Pt) : EditorDialog
+    data class ShapeLabel(val shapeId: String) : EditorDialog
+    data object Details : EditorDialog
+}
+
+class EditorViewModel(private val requirementId: Long, private val container: AppContainer) : ViewModel() {
+
+    private val repo = container.repository
+    private val saveLock = Mutex()
+
+    var item by mutableStateOf<RequirementEntity?>(null); private set
+    var drawing by mutableStateOf(Drawing()); private set
+    var photo by mutableStateOf<Bitmap?>(null); private set
+    var tool by mutableStateOf(Tool.DRAW); private set
+    var selectedId by mutableStateOf<String?>(null); private set
+    var dialog by mutableStateOf<EditorDialog?>(null)
+
+    // In-progress gestures (page coordinates)
+    val corners = mutableStateListOf<Pt>()
+    var cornerPreview by mutableStateOf<Pt?>(null); private set
+    val stroke = mutableStateListOf<Pt>()
+    var dragA by mutableStateOf<Pt?>(null); private set
+    var dragB by mutableStateOf<Pt?>(null); private set
+
+    private val undoStack = ArrayDeque<Drawing>()
+    private val redoStack = ArrayDeque<Drawing>()
+    var canUndo by mutableStateOf(false); private set
+    var canRedo by mutableStateOf(false); private set
+
+    private var drag: Drag? = null
+    private var dragStartDrawing: Drawing? = null
+
+    val lastUnit: LengthUnit get() = container.prefs.lastUnit
+
+    init {
+        viewModelScope.launch {
+            val r = repo.getRequirement(requirementId) ?: return@launch
+            item = r
+            drawing = Drawing.fromJson(r.drawingJson)
+            if (r.photoPath != null) {
+                tool = Tool.SELECT
+                photo = withContext(Dispatchers.IO) { PhotoStore.load(r.photoPath, 2400) }
+            }
+        }
+    }
+
+    // ---------------- Tools & history ----------------
+
+    fun selectTool(t: Tool) {
+        cancelInProgress()
+        corners.clear()
+        tool = t
+        if (t != Tool.SELECT) selectedId = null
+    }
+
+    val selected: Element? get() = selectedId?.let { id -> drawing.elements.firstOrNull { it.id == id } }
+
+    private fun commit(newDrawing: Drawing, before: Drawing = drawing) {
+        if (newDrawing == before) return
+        undoStack.addLast(before)
+        if (undoStack.size > 100) undoStack.removeFirst()
+        redoStack.clear()
+        drawing = newDrawing
+        refreshHistoryFlags()
+        save()
+    }
+
+    fun undo() {
+        if (tool == Tool.CORNERS && corners.isNotEmpty()) { corners.removeAt(corners.lastIndex); return }
+        val prev = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(drawing)
+        drawing = prev
+        if (selected == null) selectedId = null
+        refreshHistoryFlags()
+        save()
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(drawing)
+        drawing = next
+        refreshHistoryFlags()
+        save()
+    }
+
+    private fun refreshHistoryFlags() {
+        canUndo = undoStack.isNotEmpty()
+        canRedo = redoStack.isNotEmpty()
+    }
+
+    private fun save() {
+        val current = item ?: return
+        item = current.copy(drawingJson = drawing.toJson())
+        persist()
+    }
+
+    private fun persist() {
+        container.appScope.launch {
+            saveLock.withLock { item?.let { repo.updateRequirement(it) } }
+        }
+    }
+
+    fun updateDetails(title: String, notes: String) {
+        val current = item ?: return
+        item = current.copy(title = title.ifBlank { current.title }, notes = notes)
+        persist()
+    }
+
+    private fun replace(el: Element) = drawing.copy(elements = drawing.elements.map { if (it.id == el.id) el else it })
+
+    private fun add(el: Element) {
+        commit(drawing.copy(elements = drawing.elements + el))
+        selectedId = el.id
+    }
+
+    fun deleteSelected() {
+        val id = selectedId ?: return
+        commit(drawing.copy(elements = drawing.elements.filterNot { it.id == id }))
+        selectedId = null
+    }
+
+    fun clearSelection() { selectedId = null }
+
+    // ---------------- Sizes, labels, text ----------------
+
+    fun setEdgeSize(shapeId: String, edge: Int, m: Measurement?) {
+        val s = drawing.elements.firstOrNull { it.id == shapeId } as? ShapeEl ?: return
+        val sizes = if (m == null) s.edgeSizes - edge else s.edgeSizes + (edge to m)
+        m?.let { container.prefs.lastUnit = it.unit }
+        commit(replace(s.copy(edgeSizes = sizes)))
+    }
+
+    fun setDimSize(dimId: String, m: Measurement?) {
+        val d = drawing.elements.firstOrNull { it.id == dimId } as? DimensionEl ?: return
+        m?.let { container.prefs.lastUnit = it.unit }
+        commit(replace(d.copy(size = m)))
+    }
+
+    fun setLabel(shapeId: String, label: String) {
+        val s = drawing.elements.firstOrNull { it.id == shapeId } as? ShapeEl ?: return
+        commit(replace(s.copy(label = label)))
+    }
+
+    fun setText(textId: String?, at: Pt, text: String) {
+        if (textId == null) {
+            if (text.isNotBlank()) add(TextEl(at = at, text = text))
+            return
+        }
+        val t = drawing.elements.firstOrNull { it.id == textId } as? TextEl ?: return
+        if (text.isBlank()) commit(drawing.copy(elements = drawing.elements - t))
+        else commit(replace(t.copy(text = text)))
+    }
+
+    fun shapeById(id: String) = drawing.elements.firstOrNull { it.id == id } as? ShapeEl
+    fun dimById(id: String) = drawing.elements.firstOrNull { it.id == id } as? DimensionEl
+    fun textById(id: String) = drawing.elements.firstOrNull { it.id == id } as? TextEl
+
+    // ---------------- Corner tool ----------------
+
+    fun finishCorners(closed: Boolean) {
+        val pts = corners.toList()
+        corners.clear()
+        cornerPreview = null
+        val minPts = if (closed) 3 else 2
+        if (pts.size < minPts) return
+        add(ShapeEl(points = Geometry.straighten(pts, closed), closed = closed))
+    }
+
+    // ---------------- Gestures (page coordinates; tol = touch radius in page units) ----------------
+
+    private sealed interface Drag {
+        data class Vertex(val shapeId: String, val index: Int) : Drag
+        data class DimEnd(val dimId: String, val endA: Boolean) : Drag
+        data class Move(val id: String, val start: Pt, val original: Element) : Drag
+    }
+
+    /** Returns false when the touch is not used by the tool, so the canvas pans instead. */
+    fun onDown(p: Pt, tol: Float): Boolean {
+        when (tool) {
+            Tool.SELECT -> {
+                val sel = selected
+                if (sel is ShapeEl) {
+                    val idx = sel.points.indexOfFirst { Geometry.dist(it, p) <= tol }
+                    if (idx >= 0) { startDrag(Drag.Vertex(sel.id, idx)); return true }
+                }
+                if (sel is DimensionEl) {
+                    if (Geometry.dist(sel.a, p) <= tol) { startDrag(Drag.DimEnd(sel.id, true)); return true }
+                    if (Geometry.dist(sel.b, p) <= tol) { startDrag(Drag.DimEnd(sel.id, false)); return true }
+                }
+                val hit = hitTest(p, tol)
+                if (hit != null && hit.id == selectedId) { startDrag(Drag.Move(hit.id, p, hit)); return true }
+                return false
+            }
+            Tool.CORNERS -> { cornerPreview = snapCorner(p, tol); return true }
+            Tool.DRAW, Tool.PEN -> { stroke.clear(); stroke.add(p); return true }
+            Tool.RECT -> { dragA = snapToVertex(p, tol) ?: p; dragB = dragA; return true }
+            Tool.DIMENSION -> { dragA = snapForDimension(p, tol); dragB = dragA; return true }
+            Tool.TEXT -> return true
+        }
+    }
+
+    fun onMove(p: Pt, tol: Float) {
+        when (tool) {
+            Tool.SELECT -> dragTo(p, tol)
+            Tool.CORNERS -> cornerPreview = snapCorner(p, tol)
+            Tool.DRAW, Tool.PEN -> stroke.add(p)
+            Tool.RECT -> dragB = snapToVertex(p, tol) ?: p
+            Tool.DIMENSION -> dragA?.let { a -> dragB = Geometry.axisSnap(a, snapForDimension(p, tol)) }
+            Tool.TEXT -> Unit
+        }
+    }
+
+    fun onUp(p: Pt, tol: Float, tap: Boolean) {
+        when (tool) {
+            Tool.SELECT -> {
+                if (tap) { cancelDrag(); handleTap(p, tol) } else endDrag()
+            }
+            Tool.CORNERS -> {
+                val pt = cornerPreview ?: snapCorner(p, tol)
+                cornerPreview = null
+                if (corners.size >= 3 && Geometry.dist(pt, corners.first()) <= tol) finishCorners(closed = true)
+                else if (corners.isEmpty() || Geometry.dist(pt, corners.last()) > tol / 2) corners.add(pt)
+            }
+            Tool.DRAW -> {
+                val pts = stroke.toList()
+                stroke.clear()
+                if (tap) { handleTap(p, tol); return }
+                Geometry.strokeToShape(pts)?.let { add(ShapeEl(points = it.points, closed = it.closed)) }
+            }
+            Tool.PEN -> {
+                val pts = stroke.toList()
+                stroke.clear()
+                if (tap) { handleTap(p, tol); return }
+                if (pts.size >= 2) add(InkEl(points = pts))
+            }
+            Tool.RECT -> {
+                val a = dragA; val b = dragB
+                dragA = null; dragB = null
+                if (tap || a == null || b == null) { handleTap(p, tol); return }
+                if (abs(a.x - b.x) > tol / 2 && abs(a.y - b.y) > tol / 2) add(ShapeEl(points = Geometry.rect(a, b), closed = true))
+            }
+            Tool.DIMENSION -> {
+                val a = dragA; val b = dragB
+                dragA = null; dragB = null
+                if (tap || a == null || b == null) { handleTap(p, tol); return }
+                if (Geometry.dist(a, b) > tol) {
+                    val d = DimensionEl(a = a, b = b)
+                    add(d)
+                    dialog = EditorDialog.DimSize(d.id)
+                }
+            }
+            Tool.TEXT -> {
+                val hit = hitTest(p, tol)
+                dialog = if (hit is TextEl) { selectedId = hit.id; EditorDialog.EditText(hit.id, hit.at) }
+                else EditorDialog.EditText(null, p)
+            }
+        }
+    }
+
+    /** A second finger landed: abandon the single-finger action. */
+    fun cancelInProgress() {
+        stroke.clear()
+        cornerPreview = null
+        dragA = null
+        dragB = null
+        cancelDrag()
+    }
+
+    private fun startDrag(d: Drag) {
+        drag = d
+        dragStartDrawing = drawing
+    }
+
+    private fun cancelDrag() {
+        dragStartDrawing?.let { if (drawing != it) drawing = it }
+        drag = null
+        dragStartDrawing = null
+    }
+
+    private fun endDrag() {
+        val before = dragStartDrawing
+        drag = null
+        dragStartDrawing = null
+        if (before != null && before != drawing) {
+            val after = drawing
+            drawing = before
+            commit(after, before)
+        }
+    }
+
+    private fun dragTo(p: Pt, tol: Float) {
+        val base = dragStartDrawing ?: return
+        when (val d = drag) {
+            is Drag.Vertex -> {
+                val s = base.elements.firstOrNull { it.id == d.shapeId } as? ShapeEl ?: return
+                val target = snapToVertex(p, tol, excludeId = s.id) ?: p
+                drawing = base.copy(elements = base.elements.map { if (it.id == s.id) moveVertex(s, d.index, target) else it })
+            }
+            is Drag.DimEnd -> {
+                val dim = base.elements.firstOrNull { it.id == d.dimId } as? DimensionEl ?: return
+                val fixed = if (d.endA) dim.b else dim.a
+                val moved = Geometry.axisSnap(fixed, snapForDimension(p, tol, excludeId = dim.id))
+                val updated = if (d.endA) dim.copy(a = moved) else dim.copy(b = moved)
+                drawing = base.copy(elements = base.elements.map { if (it.id == dim.id) updated else it })
+            }
+            is Drag.Move -> {
+                val delta = p - d.start
+                val moved = translate(d.original, delta)
+                drawing = base.copy(elements = base.elements.map { if (it.id == moved.id) moved else it })
+            }
+            null -> Unit
+        }
+    }
+
+    /** Moves one corner while keeping horizontal / vertical neighbouring edges horizontal / vertical. */
+    private fun moveVertex(s: ShapeEl, i: Int, target: Pt): ShapeEl {
+        val pts = s.points.toMutableList()
+        val n = pts.size
+        val old = pts[i]
+        val eps = 0.5f
+        val neighbours = buildList {
+            if (s.closed || i > 0) add((i - 1 + n) % n)
+            if (s.closed || i < n - 1) add((i + 1) % n)
+        }.distinct().filter { it != i }
+        for (j in neighbours) {
+            val q = pts[j]
+            when {
+                abs(q.y - old.y) < eps && abs(q.x - old.x) >= eps -> pts[j] = Pt(q.x, target.y)
+                abs(q.x - old.x) < eps && abs(q.y - old.y) >= eps -> pts[j] = Pt(target.x, q.y)
+            }
+        }
+        pts[i] = target
+        return s.copy(points = pts)
+    }
+
+    private fun translate(el: Element, d: Pt): Element = when (el) {
+        is ShapeEl -> el.copy(points = el.points.map { it + d })
+        is DimensionEl -> el.copy(a = el.a + d, b = el.b + d)
+        is TextEl -> el.copy(at = el.at + d)
+        is InkEl -> el.copy(points = el.points.map { it + d })
+    }
+
+    private fun handleTap(p: Pt, tol: Float) {
+        // Texts and size lines sit on top, then shape edges (open the size dialog), then shape interiors.
+        drawing.elements.asReversed().firstOrNull { it is TextEl && Geometry.dist(it.at, p) <= tol * 1.5f }?.let {
+            selectedId = it.id
+            dialog = EditorDialog.EditText(it.id, (it as TextEl).at)
+            return
+        }
+        drawing.elements.asReversed().firstOrNull { it is DimensionEl && Geometry.distToSegment(p, it.a, it.b) <= tol }?.let {
+            selectedId = it.id
+            dialog = EditorDialog.DimSize(it.id)
+            return
+        }
+        nearestEdge(p, tol)?.let { (shape, edge) ->
+            selectedId = shape.id
+            dialog = EditorDialog.EdgeSize(shape.id, edge)
+            return
+        }
+        selectedId = hitTest(p, tol)?.id
+    }
+
+    private fun nearestEdge(p: Pt, tol: Float): Pair<ShapeEl, Int>? {
+        var best: Pair<ShapeEl, Int>? = null
+        var bestD = tol
+        // Prefer the selected shape when edges overlap (e.g. window sharing a wall line).
+        val shapes = drawing.elements.filterIsInstance<ShapeEl>().sortedBy { if (it.id == selectedId) 0 else 1 }
+        for (s in shapes) {
+            for (i in 0 until s.edgeCount) {
+                val (a, b) = s.edge(i)
+                val d = Geometry.distToSegment(p, a, b)
+                if (d < bestD - 0.01f) { bestD = d; best = s to i }
+            }
+        }
+        return best
+    }
+
+    private fun hitTest(p: Pt, tol: Float): Element? {
+        val els = drawing.elements.asReversed()
+        els.firstOrNull { it is TextEl && Geometry.dist(it.at, p) <= tol * 1.5f }?.let { return it }
+        els.firstOrNull { it is DimensionEl && Geometry.distToSegment(p, it.a, it.b) <= tol }?.let { return it }
+        els.firstOrNull { it is InkEl && it.points.zipWithNext().any { (a, b) -> Geometry.distToSegment(p, a, b) <= tol } }
+            ?.let { return it }
+        nearestEdge(p, tol)?.let { return it.first }
+        return els.filterIsInstance<ShapeEl>()
+            .filter { it.closed && Geometry.pointInPolygon(p, it.points) }
+            .minByOrNull { abs(Geometry.signedArea(it.points)) }
+    }
+
+    // ---------------- Snapping ----------------
+
+    private fun allVertices(excludeId: String? = null): Sequence<Pt> = drawing.elements.asSequence()
+        .filter { it.id != excludeId }
+        .flatMap {
+            when (it) {
+                is ShapeEl -> it.points.asSequence()
+                is DimensionEl -> sequenceOf(it.a, it.b)
+                else -> emptySequence()
+            }
+        }
+
+    private fun snapToVertex(p: Pt, tol: Float, excludeId: String? = null): Pt? =
+        allVertices(excludeId).filter { Geometry.dist(it, p) <= tol }.minByOrNull { Geometry.dist(it, p) }
+
+    private fun snapCorner(p: Pt, tol: Float): Pt {
+        if (corners.size >= 3 && Geometry.dist(p, corners.first()) <= tol) return corners.first()
+        snapToVertex(p, tol)?.let { return it }
+        corners.forEach { if (Geometry.dist(it, p) <= tol) return it }
+        return corners.lastOrNull()?.let { Geometry.axisSnap(it, p) } ?: p
+    }
+
+    /** Dimension ends stick to corners first, then to the nearest point on a wall / window line. */
+    private fun snapForDimension(p: Pt, tol: Float, excludeId: String? = null): Pt {
+        snapToVertex(p, tol, excludeId)?.let { return it }
+        var best: Pt? = null
+        var bestD = tol
+        for (s in drawing.elements.filterIsInstance<ShapeEl>()) {
+            for (i in 0 until s.edgeCount) {
+                val (a, b) = s.edge(i)
+                val q = Geometry.projectOnSegment(p, a, b)
+                val d = Geometry.dist(p, q)
+                if (d < bestD) { bestD = d; best = q }
+            }
+        }
+        return best ?: p
+    }
+}

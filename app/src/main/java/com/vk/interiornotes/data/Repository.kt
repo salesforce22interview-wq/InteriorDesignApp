@@ -6,6 +6,7 @@ import java.io.File
 class Repository(private val db: AppDatabase) {
 
     fun observeProjects() = db.projects().observeAll()
+    suspend fun listAllProjects() = db.projects().listAll()
     fun observeProject(id: Long) = db.projects().observe(id)
     suspend fun getProject(id: Long) = db.projects().get(id)
 
@@ -31,6 +32,9 @@ class Repository(private val db: AppDatabase) {
         db.projects().touch(projectId)
         return id
     }
+
+    suspend fun insertArea(area: AreaEntity): Long = db.areas().insert(area)
+    suspend fun insertRequirement(req: RequirementEntity): Long = db.requirements().insert(req)
 
     suspend fun renameArea(area: AreaEntity, name: String) = db.areas().update(area.copy(name = name))
 

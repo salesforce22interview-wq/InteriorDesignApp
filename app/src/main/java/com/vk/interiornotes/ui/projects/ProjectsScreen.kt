@@ -1,5 +1,8 @@
 package com.vk.interiornotes.ui.projects
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,14 +17,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,9 +38,11 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -42,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,7 +62,9 @@ import com.vk.interiornotes.data.ProjectEntity
 import com.vk.interiornotes.data.ProjectWithCount
 import com.vk.interiornotes.ui.common.ConfirmDialog
 import com.vk.interiornotes.ui.common.EmptyState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -60,18 +74,57 @@ import java.util.Locale
 fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     val container = appContainer()
     val repo = container.repository
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val projects by remember { repo.observeProjects() }.collectAsState(initial = null)
     val branding = remember { container.prefs.branding }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var deleting by remember { mutableStateOf<ProjectWithCount?>(null) }
+    var showBackup by remember { mutableStateOf(false) }
+    var backupBusy by remember { mutableStateOf(false) }
+
+    val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        backupBusy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { container.backup.exportTo(uri) } }
+            backupBusy = false
+            res.onSuccess { n ->
+                Toast.makeText(context, "Backed up $n project${if (n == 1) "" else "s"}", Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "Backup failed: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val restoreBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        backupBusy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { container.backup.restoreFrom(uri) } }
+            backupBusy = false
+            res.onSuccess { s ->
+                val msg = buildString {
+                    append("Restored ${s.projects} project${if (s.projects == 1) "" else "s"}")
+                    if (s.skipped > 0) append(" (${s.skipped} already existed)")
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }.onFailure {
+                Toast.makeText(context, "Restore failed: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(branding.title.ifBlank { "Projects" }) },
-                actions = { IconButton(onClick = onBranding) { Icon(Icons.Default.Storefront, "My business") } },
+                actions = {
+                    if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
+                    else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
+                    IconButton(onClick = onBranding) { Icon(Icons.Default.Storefront, "My business") }
+                },
             )
         },
         floatingActionButton = {
@@ -142,6 +195,50 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
         }
     }
 
+    if (showBackup) {
+        val last = container.prefs.lastBackupAt?.let {
+            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(it))
+        }
+        AlertDialog(
+            onDismissRequest = { showBackup = false },
+            title = { Text("Backup & Restore") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Save all projects, sketches, photos, signatures, branding and rate card as one ZIP file directly to Google Drive or phone storage.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        if (last != null) "Last backup: $last" else "Not backed up yet",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = {
+                            showBackup = false
+                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                            createBackup.launch("InteriorSiteNotes_backup_$stamp.zip")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.CloudUpload, null, Modifier.size(18.dp))
+                        Text("Back up to Google Drive / Files", Modifier.padding(start = 8.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showBackup = false
+                            restoreBackup.launch(arrayOf("application/zip", "application/octet-stream"))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.CloudDownload, null, Modifier.size(18.dp))
+                        Text("Restore from backup ZIP", Modifier.padding(start = 8.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showBackup = false }) { Text("Close") } },
+        )
+    }
     editing?.let { p ->
         ProjectDialog(
             initial = p,

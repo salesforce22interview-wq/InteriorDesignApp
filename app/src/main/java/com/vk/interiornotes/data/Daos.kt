@@ -15,6 +15,9 @@ interface ProjectDao {
     )
     fun observeAll(): Flow<List<ProjectWithCount>>
 
+    @Query("SELECT * FROM projects ORDER BY updatedAt DESC")
+    suspend fun listAll(): List<ProjectEntity>
+
     @Query("SELECT * FROM projects WHERE id = :id")
     fun observe(id: Long): Flow<ProjectEntity?>
 

@@ -48,6 +48,10 @@ class Prefs(private val context: Context) {
         get() = sp.getString("currency", null) ?: "₹"
         set(value) = sp.edit().putString("currency", value.ifBlank { "₹" }).apply()
 
+    var lastBackupAt: Long?
+        get() = sp.getLong("last_backup_at", 0L).takeIf { it > 0L }
+        set(value) = sp.edit().putLong("last_backup_at", value ?: 0L).apply()
+
     var branding: Branding
         get() = Branding(
             studioName = sp.getString("b_studio", "") ?: "",

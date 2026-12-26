@@ -1,0 +1,231 @@
+package com.vk.interiornotes.util
+
+import android.content.Context
+import android.net.Uri
+import com.vk.interiornotes.data.AreaEntity
+import com.vk.interiornotes.data.ProjectEntity
+import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.data.RequirementEntity
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Exports and restores a portable ZIP containing all projects, rooms, sketches, photos, signatures,
+ * branding and rate card. Works with Android's system picker so users can save directly to Google Drive.
+ */
+class BackupManager(
+    private val context: Context,
+    private val repo: Repository,
+    private val prefs: Prefs,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    @Serializable
+    private data class BackupData(
+        val version: Int = 1,
+        val createdAt: Long = System.currentTimeMillis(),
+        val studioName: String = "",
+        val designerName: String = "",
+        val phone: String = "",
+        val email: String = "",
+        val address: String = "",
+        val website: String = "",
+        val hasLogo: Boolean = false,
+        val currency: String = "₹",
+        val rates: Map<String, Double> = emptyMap(),
+        val projects: List<ProjectDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class ProjectDto(
+        val name: String,
+        val clientName: String = "",
+        val site: String = "",
+        val phone: String = "",
+        val email: String = "",
+        val mapLat: Double? = null,
+        val mapLng: Double? = null,
+        val mapLink: String = "",
+        val measuredBy: String = "",
+        val notes: String = "",
+        val checklist: String = "",
+        val checklistNotes: String = "",
+        val signedBy: String = "",
+        val signedAt: Long? = null,
+        val signatureFile: String? = null,
+        val createdAt: Long = System.currentTimeMillis(),
+        val updatedAt: Long = System.currentTimeMillis(),
+        val areas: List<AreaDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class AreaDto(
+        val name: String,
+        val notes: String = "",
+        val tags: String = "",
+        val material: String = "",
+        val budget: String = "",
+        val createdAt: Long = System.currentTimeMillis(),
+        val items: List<ItemDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class ItemDto(
+        val title: String,
+        val notes: String = "",
+        val photoFile: String? = null,
+        val drawingJson: String = "",
+        val isReference: Boolean = false,
+        val createdAt: Long = System.currentTimeMillis(),
+        val updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    data class Summary(val projects: Int, val skipped: Int)
+
+    suspend fun exportTo(uri: Uri): Int {
+        val brand = prefs.branding
+        val filesToPack = linkedMapOf<String, File>()
+        if (prefs.logoFile.exists()) filesToPack["branding/logo.png"] = prefs.logoFile
+
+        val allProjects = repo.listAllProjects()
+        val projectDtos = allProjects.map { p ->
+            val sigName = p.signaturePath?.let { File(it) }?.takeIf { it.exists() }?.let { f ->
+                filesToPack["signatures/${f.name}"] = f
+                f.name
+            }
+            val areas = repo.listAreas(p.id).map { a ->
+                val items = repo.listRequirements(a.id).map { r ->
+                    val photoName = r.photoPath?.let { File(it) }?.takeIf { it.exists() }?.let { f ->
+                        filesToPack["photos/${f.name}"] = f
+                        f.name
+                    }
+                    ItemDto(
+                        title = r.title, notes = r.notes, photoFile = photoName,
+                        drawingJson = r.drawingJson, isReference = r.isReference,
+                        createdAt = r.createdAt, updatedAt = r.updatedAt,
+                    )
+                }
+                AreaDto(
+                    name = a.name, notes = a.notes, tags = a.tags, material = a.material,
+                    budget = a.budget, createdAt = a.createdAt, items = items,
+                )
+            }
+            ProjectDto(
+                name = p.name, clientName = p.clientName, site = p.site, phone = p.phone, email = p.email,
+                mapLat = p.mapLat, mapLng = p.mapLng, mapLink = p.mapLink, measuredBy = p.measuredBy,
+                notes = p.notes, checklist = p.checklist, checklistNotes = p.checklistNotes,
+                signedBy = p.signedBy, signedAt = p.signedAt, signatureFile = sigName,
+                createdAt = p.createdAt, updatedAt = p.updatedAt, areas = areas,
+            )
+        }
+
+        val data = BackupData(
+            studioName = brand.studioName, designerName = brand.designerName, phone = brand.phone,
+            email = brand.email, address = brand.address, website = brand.website,
+            hasLogo = prefs.logoFile.exists(), currency = prefs.currency, rates = prefs.rates,
+            projects = projectDtos,
+        )
+
+        val out = context.contentResolver.openOutputStream(uri) ?: error("Could not open destination")
+        ZipOutputStream(out.buffered()).use { zos ->
+            zos.putNextEntry(ZipEntry("backup.json"))
+            zos.write(json.encodeToString(data).toByteArray(Charsets.UTF_8))
+            zos.closeEntry()
+            for ((entryName, file) in filesToPack) {
+                zos.putNextEntry(ZipEntry(entryName))
+                file.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
+        prefs.lastBackupAt = System.currentTimeMillis()
+        return projectDtos.size
+    }
+
+    suspend fun restoreFrom(uri: Uri): Summary {
+        val photosDir = File(context.filesDir, "photos").apply { mkdirs() }
+        val sigDir = File(context.filesDir, "signatures").apply { mkdirs() }
+        var backupJson: String? = null
+
+        val input = context.contentResolver.openInputStream(uri) ?: error("Could not open backup file")
+        ZipInputStream(input.buffered()).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                val name = entry.name
+                when {
+                    name == "backup.json" -> backupJson = zis.readBytes().toString(Charsets.UTF_8)
+                    name == "branding/logo.png" -> {
+                        prefs.logoFile.parentFile?.mkdirs()
+                        FileOutputStream(prefs.logoFile).use { zis.copyTo(it) }
+                    }
+                    name.startsWith("photos/") && !name.contains("..") -> {
+                        val dest = File(photosDir, File(name).name)
+                        FileOutputStream(dest).use { zis.copyTo(it) }
+                    }
+                    name.startsWith("signatures/") && !name.contains("..") -> {
+                        val dest = File(sigDir, File(name).name)
+                        FileOutputStream(dest).use { zis.copyTo(it) }
+                    }
+                }
+                zis.closeEntry()
+            }
+        }
+
+        val raw = backupJson ?: error("Not a valid Interior Site Notes backup")
+        val data = json.decodeFromString<BackupData>(raw)
+
+        // Restore branding & rates if present.
+        if (data.studioName.isNotBlank() || data.designerName.isNotBlank() || data.phone.isNotBlank()) {
+            prefs.branding = Branding(
+                studioName = data.studioName, designerName = data.designerName, phone = data.phone,
+                email = data.email, address = data.address, website = data.website,
+            )
+        }
+        if (data.rates.isNotEmpty()) {
+            prefs.rates = data.rates
+            prefs.currency = data.currency
+        }
+
+        val existingKeys = repo.listAllProjects().map { it.name to it.createdAt }.toSet()
+        var added = 0
+        var skipped = 0
+        for (p in data.projects) {
+            if ((p.name to p.createdAt) in existingKeys) { skipped++; continue }
+            val sigPath = p.signatureFile?.let { File(sigDir, it).takeIf { f -> f.exists() }?.absolutePath }
+            val pid = repo.saveProject(
+                ProjectEntity(
+                    name = p.name, clientName = p.clientName, site = p.site, phone = p.phone, email = p.email,
+                    mapLat = p.mapLat, mapLng = p.mapLng, mapLink = p.mapLink, measuredBy = p.measuredBy,
+                    notes = p.notes, checklist = p.checklist, checklistNotes = p.checklistNotes,
+                    signedBy = p.signedBy, signedAt = p.signedAt, signaturePath = sigPath,
+                    createdAt = p.createdAt, updatedAt = p.updatedAt,
+                )
+            )
+            for (a in p.areas) {
+                val aid = repo.insertArea(
+                    AreaEntity(
+                        projectId = pid, name = a.name, notes = a.notes, tags = a.tags,
+                        material = a.material, budget = a.budget, createdAt = a.createdAt,
+                    )
+                )
+                for (r in a.items) {
+                    val photoPath = r.photoFile?.let { File(photosDir, it).takeIf { f -> f.exists() }?.absolutePath }
+                    repo.insertRequirement(
+                        RequirementEntity(
+                            areaId = aid, title = r.title, notes = r.notes, photoPath = photoPath,
+                            drawingJson = r.drawingJson, isReference = r.isReference,
+                            createdAt = r.createdAt, updatedAt = r.updatedAt,
+                        )
+                    )
+                }
+            }
+            added++
+        }
+        return Summary(projects = added, skipped = skipped)
+    }
+}

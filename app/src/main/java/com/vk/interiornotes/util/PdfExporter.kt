@@ -19,6 +19,7 @@ import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.data.RequirementEntity
 import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.sketch.Drawing
+import com.vk.interiornotes.sketch.MarkerEl
 import com.vk.interiornotes.sketch.ShapeEl
 import com.vk.interiornotes.sketch.SketchRenderer
 import com.vk.interiornotes.sketch.ViewTransform
@@ -223,9 +224,14 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 is ShapeEl -> if (el.edgeSizes.isNotEmpty()) {
                     val name = el.label.ifBlank { "Shape ${++unnamed}" }
                     val sizes = el.edgeSizes.toSortedMap().values.joinToString(" × ") { it.display() }
-                    out += "$name: $sizes"
+                    val area = el.areaSqFt()?.let { "  (%.1f sq.ft)".format(it) } ?: ""
+                    out += "$name: $sizes$area"
                 }
                 is DimensionEl -> el.size?.let { out += "Dimension: ${it.display()}" }
+                is MarkerEl -> {
+                    val note = if (el.note.isNotBlank()) ": ${el.note}" else ""
+                    out += "${el.type.label} (${el.type.code})$note"
+                }
                 else -> Unit
             }
         }

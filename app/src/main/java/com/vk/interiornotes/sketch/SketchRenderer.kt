@@ -72,6 +72,7 @@ class SketchRenderer(private val density: Float) {
                 is DimensionEl -> drawDimension(canvas, el, t, selected)
                 is TextEl -> drawText(canvas, el, t, selected)
                 is InkEl -> drawInk(canvas, el, t, selected)
+                is MarkerEl -> drawMarker(canvas, el, t, selected)
             }
         }
     }
@@ -139,11 +140,13 @@ class SketchRenderer(private val density: Float) {
             drawEdgeSize(canvas, s, a, b, size.display(), t)
         }
 
-        if (s.label.isNotBlank()) {
+        val areaText = s.areaSqFt()?.let { "%.1f sq.ft".format(it) }
+        val tag = listOfNotNull(s.label.takeIf { it.isNotBlank() }, areaText).joinToString(" • ")
+        if (tag.isNotBlank()) {
             val bb = Geometry.bounds(s.points)
             val x = t.sx(bb[0]) + dp(6f)
             val y = t.sy(bb[1]) + dp(6f)
-            drawLabelBox(canvas, s.label, x, y, if (selected) selectedColor else shapeColor, anchorCenter = false, small = true)
+            drawLabelBox(canvas, tag, x, y, if (selected) selectedColor else shapeColor, anchorCenter = false, small = true)
         }
 
         if (selected) {
@@ -207,6 +210,31 @@ class SketchRenderer(private val density: Float) {
             canvas, el.text, t.sx(el.at.x), t.sy(el.at.y),
             if (selected) selectedColor else Color.parseColor("#212529"), anchorCenter = true,
         )
+    }
+
+    private fun drawMarker(canvas: Canvas, m: MarkerEl, t: ViewTransform, selected: Boolean) {
+        val cx = t.sx(m.at.x)
+        val cy = t.sy(m.at.y)
+        val r = dp(13f)
+        val bg = Color.parseColor(m.type.colorHex)
+        fill.color = Color.WHITE
+        canvas.drawCircle(cx, cy, r + dp(2.5f), fill)
+        fill.color = bg
+        canvas.drawCircle(cx, cy, r, fill)
+        if (selected) {
+            stroke.color = selectedColor
+            stroke.strokeWidth = dp(2.5f)
+            stroke.pathEffect = null
+            canvas.drawCircle(cx, cy, r + dp(3.5f), stroke)
+        }
+        text.textSize = dp(9.5f)
+        text.color = Color.WHITE
+        val tw = text.measureText(m.type.code)
+        val fm = text.fontMetrics
+        canvas.drawText(m.type.code, cx - tw / 2, cy - (fm.ascent + fm.descent) / 2, text)
+        if (m.note.isNotBlank()) {
+            drawLabelBox(canvas, m.note, cx, cy + r + dp(12f), bg, anchorCenter = true, small = true)
+        }
     }
 
     private fun drawInk(canvas: Canvas, el: InkEl, t: ViewTransform, selected: Boolean) {

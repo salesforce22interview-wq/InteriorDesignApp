@@ -1,5 +1,11 @@
 package com.vk.interiornotes.ui.editor
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +39,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TextFields
@@ -81,6 +89,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.sketch.InkEl
+import com.vk.interiornotes.sketch.MarkerEl
+import com.vk.interiornotes.sketch.MarkerType
 import com.vk.interiornotes.sketch.SHAPE_LABEL_PRESETS
 import com.vk.interiornotes.sketch.Selection
 import com.vk.interiornotes.sketch.ShapeEl
@@ -95,6 +105,7 @@ private val toolIcons: Map<Tool, ImageVector> = mapOf(
     Tool.CORNERS to Icons.Default.Timeline,
     Tool.RECT to Icons.Default.CropSquare,
     Tool.DIMENSION to Icons.Default.Straighten,
+    Tool.MARKER to Icons.Default.Place,
     Tool.TEXT to Icons.Default.TextFields,
     Tool.PEN to Icons.Default.Brush,
 )
@@ -277,10 +288,15 @@ private fun BottomPanel(vm: EditorViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val name = when (sel) {
-                        is ShapeEl -> sel.label.ifBlank { if (sel.closed) "Shape" else "Line" }
+                        is ShapeEl -> {
+                            val base = sel.label.ifBlank { if (sel.closed) "Shape" else "Line" }
+                            val area = sel.areaSqFt()?.let { " • %.1f sq.ft".format(it) } ?: ""
+                            base + area
+                        }
                         is DimensionEl -> "Size line" + (sel.size?.let { ": ${it.display()}" } ?: "")
                         is TextEl -> "Text"
                         is InkEl -> "Pen mark"
+                        is MarkerEl -> "${sel.type.label} (${sel.type.code})"
                     }
                     Text(name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -290,8 +306,25 @@ private fun BottomPanel(vm: EditorViewModel) {
                         label = { Text("Size") }, leadingIcon = { Icon(Icons.Default.Straighten, null) })
                     if (sel is TextEl) AssistChip(onClick = { vm.dialog = EditorDialog.EditText(sel.id, sel.at) },
                         label = { Text("Edit") }, leadingIcon = { Icon(Icons.Default.Edit, null) })
+                    if (sel is MarkerEl) AssistChip(onClick = { vm.dialog = EditorDialog.EditMarker(sel.id) },
+                        label = { Text("Note") }, leadingIcon = { Icon(Icons.Default.Edit, null) })
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = vm::clearSelection) { Text("Done") }
+                }
+            }
+            if (vm.tool == Tool.MARKER) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MarkerType.entries.forEach { mt ->
+                        FilterChip(
+                            selected = vm.activeMarkerType == mt,
+                            onClick = { vm.activeMarkerType = mt },
+                            label = { Text("${mt.code} · ${mt.label}") },
+                        )
+                    }
                 }
             }
             Row(
@@ -317,7 +350,7 @@ private fun BottomPanel(vm: EditorViewModel) {
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf(Tool.SELECT, Tool.DRAW, Tool.CORNERS, Tool.RECT, Tool.DIMENSION, Tool.TEXT, Tool.PEN).forEach { t ->
+                listOf(Tool.SELECT, Tool.DRAW, Tool.CORNERS, Tool.RECT, Tool.DIMENSION, Tool.MARKER, Tool.TEXT, Tool.PEN).forEach { t ->
                     FilterChip(
                         selected = vm.tool == t,
                         onClick = { vm.selectTool(t) },
@@ -375,6 +408,14 @@ private fun EditorDialogs(vm: EditorViewModel) {
                 onConfirm = { vm.setText(d.textId, d.at, it); vm.dialog = null },
             )
         }
+        is EditorDialog.EditMarker -> {
+            val marker = vm.markerById(d.markerId)
+            if (marker == null) vm.dialog = null else MarkerDialog(
+                initial = marker,
+                onDismiss = { vm.dialog = null },
+                onSave = { type, note -> vm.setMarkerNote(d.markerId, type, note); vm.dialog = null },
+            )
+        }
         is EditorDialog.ShapeLabel -> {
             val shape = vm.shapeById(d.shapeId)
             if (shape == null) vm.dialog = null else LabelDialog(
@@ -424,10 +465,48 @@ private fun LabelDialog(initial: String, onDismiss: () -> Unit, onSave: (String)
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MarkerDialog(initial: MarkerEl, onDismiss: () -> Unit, onSave: (MarkerType, String) -> Unit) {
+    var type by remember { mutableStateOf(initial.type) }
+    var note by remember { mutableStateOf(initial.note) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Marker details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MarkerType.entries.forEach { mt ->
+                        FilterChip(selected = type == mt, onClick = { type = mt }, label = { Text("${mt.code} · ${mt.label}") })
+                    }
+                }
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Offset / note") },
+                    placeholder = { Text("e.g. 4 ft from floor, 2 ft from left") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(type, note) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun DetailsDialog(title: String, notes: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var t by remember { mutableStateOf(title) }
     var n by remember { mutableStateOf(notes) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spoken.isNullOrBlank()) n = if (n.isBlank()) spoken else "$n\n$spoken"
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Item details") },
@@ -436,10 +515,26 @@ private fun DetailsDialog(title: String, notes: String, onDismiss: () -> Unit, o
                 OutlinedTextField(t, { t = it }, label = { Text("Title") }, placeholder = { Text("Wall A – Wardrobe") },
                     singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(n, { n = it }, label = { Text("Requirement notes") },
+                OutlinedTextField(
+                    value = n,
+                    onValueChange = { n = it },
+                    label = { Text("Requirement notes") },
                     placeholder = { Text("Sliding wardrobe, loft till ceiling, mirror on one shutter…") },
-                    minLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth())
+                    minLines = 4,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak requirement notes…")
+                            }
+                            runCatching { speech.launch(intent) }.onFailure {
+                                Toast.makeText(context, "Voice input not available on this device", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Icon(Icons.Default.Mic, "Voice note") }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = { TextButton(enabled = t.isNotBlank(), onClick = { onSave(t.trim(), n.trim()) }) { Text("Save") } },

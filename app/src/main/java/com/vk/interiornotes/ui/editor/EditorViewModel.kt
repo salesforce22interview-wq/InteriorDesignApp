@@ -15,6 +15,8 @@ import com.vk.interiornotes.sketch.Element
 import com.vk.interiornotes.sketch.Geometry
 import com.vk.interiornotes.sketch.InkEl
 import com.vk.interiornotes.sketch.LengthUnit
+import com.vk.interiornotes.sketch.MarkerEl
+import com.vk.interiornotes.sketch.MarkerType
 import com.vk.interiornotes.sketch.Measurement
 import com.vk.interiornotes.sketch.Pt
 import com.vk.interiornotes.sketch.ShapeEl
@@ -33,6 +35,7 @@ enum class Tool(val title: String, val hint: String) {
     DRAW("Draw", "Draw the shape roughly with one finger; it is straightened automatically."),
     RECT("Box", "Drag to draw a rectangle, e.g. a window or a door inside a wall."),
     DIMENSION("Size line", "Drag between two points (e.g. window top to ceiling) to add an offset size."),
+    MARKER("Markers", "Tap to place switchboard, AC, plumbing, beam or column markers."),
     TEXT("Text", "Tap where the note should go."),
     PEN("Pen", "Free marks on the photo; these are not straightened."),
 }
@@ -41,6 +44,7 @@ sealed interface EditorDialog {
     data class EdgeSize(val shapeId: String, val edge: Int) : EditorDialog
     data class DimSize(val dimId: String) : EditorDialog
     data class EditText(val textId: String?, val at: Pt) : EditorDialog
+    data class EditMarker(val markerId: String) : EditorDialog
     data class ShapeLabel(val shapeId: String) : EditorDialog
     data object Details : EditorDialog
 }
@@ -59,6 +63,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     /** Off for walls photographed at an angle, where lines should follow the photo, not the screen axes. */
     var autoStraighten by mutableStateOf(true)
+    var activeMarkerType by mutableStateOf(MarkerType.SWITCH)
     val hasPhoto: Boolean get() = item?.photoPath != null
 
     // In-progress gestures (page coordinates)
@@ -217,9 +222,15 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         else commit(replace(t.copy(text = text)))
     }
 
+    fun setMarkerNote(markerId: String, type: MarkerType, note: String) {
+        val m = drawing.elements.firstOrNull { it.id == markerId } as? MarkerEl ?: return
+        commit(replace(m.copy(type = type, note = note.trim())))
+    }
+
     fun shapeById(id: String) = drawing.elements.firstOrNull { it.id == id } as? ShapeEl
     fun dimById(id: String) = drawing.elements.firstOrNull { it.id == id } as? DimensionEl
     fun textById(id: String) = drawing.elements.firstOrNull { it.id == id } as? TextEl
+    fun markerById(id: String) = drawing.elements.firstOrNull { it.id == id } as? MarkerEl
 
     // ---------------- Corner tool ----------------
 
@@ -259,7 +270,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             Tool.DRAW, Tool.PEN -> { stroke.clear(); stroke.add(p); return true }
             Tool.RECT -> { dragA = snapToVertex(p, tol) ?: p; dragB = dragA; return true }
             Tool.DIMENSION -> { dragA = snapForDimension(p, tol); dragB = dragA; return true }
-            Tool.TEXT -> return true
+            Tool.MARKER, Tool.TEXT -> return true
         }
     }
 
@@ -293,6 +304,9 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                     startDrag(Drag.Move(sel.id, p, sel)); return true
                 }
             }
+            is MarkerEl -> {
+                if (Geometry.dist(sel.at, p) <= tol * 1.5f) { startDrag(Drag.Move(sel.id, p, sel)); return true }
+            }
         }
         return false
     }
@@ -308,7 +322,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val b = snapForDimension(p, tol)
                 dragB = if (autoStraighten) Geometry.axisSnap(a, b) else b
             }
-            Tool.TEXT -> Unit
+            Tool.MARKER, Tool.TEXT -> Unit
         }
     }
 
@@ -351,6 +365,16 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                     val d = DimensionEl(a = a, b = b)
                     add(d)
                     dialog = EditorDialog.DimSize(d.id)
+                }
+            }
+            Tool.MARKER -> {
+                val hit = hitTest(p, tol)
+                if (hit is MarkerEl) {
+                    selectedId = hit.id
+                    dialog = EditorDialog.EditMarker(hit.id)
+                } else {
+                    val m = MarkerEl(at = p, type = activeMarkerType)
+                    add(m)
                 }
             }
             Tool.TEXT -> {
@@ -449,10 +473,16 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         is DimensionEl -> el.copy(a = el.a + d, b = el.b + d)
         is TextEl -> el.copy(at = el.at + d)
         is InkEl -> el.copy(points = el.points.map { it + d })
+        is MarkerEl -> el.copy(at = el.at + d)
     }
 
     private fun handleTap(p: Pt, tol: Float) {
-        // Texts and size lines sit on top, then shape edges (open the size dialog), then shape interiors.
+        // Markers, texts and size lines sit on top, then shape edges (open the size dialog), then shape interiors.
+        drawing.elements.asReversed().firstOrNull { it is MarkerEl && Geometry.dist(it.at, p) <= tol * 1.5f }?.let {
+            selectedId = it.id
+            dialog = EditorDialog.EditMarker(it.id)
+            return
+        }
         drawing.elements.asReversed().firstOrNull { it is TextEl && Geometry.dist(it.at, p) <= tol * 1.5f }?.let {
             selectedId = it.id
             dialog = EditorDialog.EditText(it.id, (it as TextEl).at)
@@ -488,6 +518,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     private fun hitTest(p: Pt, tol: Float): Element? {
         val els = drawing.elements.asReversed()
+        els.firstOrNull { it is MarkerEl && Geometry.dist(it.at, p) <= tol * 1.5f }?.let { return it }
         els.firstOrNull { it is TextEl && Geometry.dist(it.at, p) <= tol * 1.5f }?.let { return it }
         els.firstOrNull { it is DimensionEl && Geometry.distToSegment(p, it.a, it.b) <= tol }?.let { return it }
         els.firstOrNull { it is InkEl && it.points.zipWithNext().any { (a, b) -> Geometry.distToSegment(p, a, b) <= tol } }

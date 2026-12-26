@@ -117,6 +117,15 @@ data class ShapeEl(
 ) : Element() {
     val edgeCount: Int get() = if (closed) points.size else points.size - 1
     fun edge(i: Int): Pair<Pt, Pt> = points[i] to points[(i + 1) % points.size]
+
+    /** Area in sq.ft when this is a 4-sided closed shape with at least one width and one height measured. */
+    fun areaSqFt(): Double? {
+        if (!closed || points.size != 4) return null
+        val wMm = edgeSizes[0]?.toMillimetres() ?: edgeSizes[2]?.toMillimetres() ?: return null
+        val hMm = edgeSizes[1]?.toMillimetres() ?: edgeSizes[3]?.toMillimetres() ?: return null
+        if (wMm <= 0 || hMm <= 0) return null
+        return (wMm / 304.8) * (hMm / 304.8)
+    }
 }
 
 /** Free dimension line between two points, e.g. window offset from the ceiling. */
@@ -143,6 +152,26 @@ data class TextEl(
 data class InkEl(
     override val id: String = newId(),
     val points: List<Pt>,
+) : Element()
+
+@Serializable
+enum class MarkerType(val label: String, val code: String, val colorHex: String) {
+    SWITCH("Switchboard", "SW", "#D9480F"),
+    AC("AC Point", "AC", "#1971C2"),
+    PLUMBING("Plumbing", "PL", "#0B7285"),
+    BEAM("Beam", "BM", "#5F3DC4"),
+    COLUMN("Column", "CL", "#495057"),
+    LIGHT("Light / Fan", "LT", "#E67700"),
+}
+
+/** Civil / electrical / plumbing marker placed on a wall photo or sketch. */
+@Serializable
+@SerialName("marker")
+data class MarkerEl(
+    override val id: String = newId(),
+    val at: Pt,
+    val type: MarkerType,
+    val note: String = "",
 ) : Element()
 
 /**

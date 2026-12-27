@@ -234,6 +234,54 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         message = "Redrawn to scale"
     }
 
+    fun setAudioPath(path: String?) {
+        val current = item ?: return
+        if (current.audioPath != null && current.audioPath != path) {
+            java.io.File(current.audioPath).delete()
+        }
+        item = current.copy(audioPath = path)
+        persist()
+    }
+
+    /** Straightens a tilted wall photo using the 4 corners of the currently selected closed shape. */
+    fun flattenPhotoFromSelected() {
+        val current = item ?: return
+        val srcPath = current.photoPath ?: return
+        val s = selected as? ShapeEl ?: return
+        if (!s.closed || s.points.size != 4) {
+            message = "Select a 4-corner shape outlining the wall first"
+            return
+        }
+        // Order points as TL, TR, BR, BL by sorting top-2 by x and bottom-2 by x.
+        val byY = s.points.sortedBy { it.y }
+        val top = byY.take(2).sortedBy { it.x }
+        val bot = byY.takeLast(2).sortedBy { it.x }
+        val ordered = listOf(top[0], top[1], bot[1], bot[0]).map { it.x to it.y }
+        exporting = true
+        container.appScope.launch {
+            try {
+                val imported = withContext(Dispatchers.IO) { container.photos.flattenPerspective(srcPath, ordered) }
+                if (imported == null) {
+                    message = "Could not flatten photo from those corners"
+                    return@launch
+                }
+                val newBmp = withContext(Dispatchers.IO) { PhotoStore.load(imported.path, 2400) }
+                val newDrawing = drawing.copy(width = imported.width.toFloat(), height = imported.height.toFloat(), elements = emptyList())
+                withContext(Dispatchers.Main) {
+                    photo = newBmp
+                    drawing = newDrawing
+                    selectedId = null
+                    item = current.copy(photoPath = imported.path, drawingJson = newDrawing.toJson())
+                    message = "Photo straightened"
+                }
+                saveLock.withLock { item?.let { repo.updateRequirement(it) } }
+                java.io.File(srcPath).delete()
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
     fun updateDetails(title: String, notes: String) {
         val current = item ?: return
         item = current.copy(title = title.ifBlank { current.title }, notes = notes)

@@ -76,6 +76,7 @@ class Repository(private val db: AppDatabase) {
     suspend fun deleteRequirement(r: RequirementEntity) {
         db.requirements().delete(r.id)
         r.photoPath?.let { File(it).delete() }
+        r.audioPath?.let { File(it).delete() }
     }
 
     private fun wallLetter(index: Int): String {

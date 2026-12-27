@@ -283,3 +283,118 @@ fun RateCardDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+@Composable
+fun QuotationDialog(
+    initialDiscount: Double,
+    initialGst: Double,
+    initialPayment: String,
+    initialTerms: String,
+    estimate: Estimate?,
+    onDismiss: () -> Unit,
+    onExport: (Double, Double, String, String) -> Unit,
+) {
+    var discount by remember { mutableStateOf(if (initialDiscount == 0.0) "" else initialDiscount.toString()) }
+    var gst by remember { mutableStateOf(initialGst.toString()) }
+    var payment by remember { mutableStateOf(initialPayment) }
+    var terms by remember { mutableStateOf(initialTerms) }
+
+    val dPct = discount.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+    val gPct = gst.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+    val sub = estimate?.total ?: 0.0
+    val afterDisc = sub * (1.0 - dPct / 100.0)
+    val grand = afterDisc * (1.0 + gPct / 100.0)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Formal Quotation PDF") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (estimate != null && !estimate.isEmpty) {
+                    Text(
+                        "Subtotal: ${estimate.money(sub)}  →  Grand Total: ${estimate.money(grand)}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text("Set rates and measure labelled shapes to populate line items.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = discount,
+                        onValueChange = { v -> discount = v.filter { it.isDigit() || it == '.' } },
+                        label = { Text("Discount %") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = gst,
+                        onValueChange = { v -> gst = v.filter { it.isDigit() || it == '.' } },
+                        label = { Text("GST %") },
+                        placeholder = { Text("18") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = payment,
+                    onValueChange = { payment = it },
+                    label = { Text("Payment milestones") },
+                    minLines = 2,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = terms,
+                    onValueChange = { terms = it },
+                    label = { Text("Terms & conditions") },
+                    minLines = 2,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onExport(dPct, gPct, payment.trim(), terms.trim()) }) { Text("Generate & Share PDF") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun ExecutionStageDialog(
+    current: com.vk.interiornotes.data.ExecutionStage,
+    onDismiss: () -> Unit,
+    onSelect: (com.vk.interiornotes.data.ExecutionStage) -> Unit,
+) {
+    val stages = com.vk.interiornotes.data.ExecutionStage.entries
+    val currentIdx = stages.indexOf(current)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Execution Stage") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                stages.forEachIndexed { idx, st ->
+                    val done = idx <= currentIdx
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onSelect(st) }.padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (idx == currentIdx) "●  ${idx + 1}. ${st.label}" else if (done) "✓  ${idx + 1}. ${st.label}" else "○  ${idx + 1}. ${st.label}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (idx == currentIdx) FontWeight.Bold else FontWeight.Normal,
+                            color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}

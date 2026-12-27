@@ -154,6 +154,22 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.Undo, "Undo")
                     }
                     IconButton(onClick = vm::redo, enabled = vm.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                    var showAudio by remember { mutableStateOf(false) }
+                    IconButton(onClick = { showAudio = true }) {
+                        Icon(
+                            Icons.Default.Mic,
+                            "Offline voice memo",
+                            tint = if (item?.audioPath != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (showAudio && item != null) {
+                        AudioMemoDialog(
+                            itemId = item.id,
+                            audioPath = item.audioPath,
+                            onSaved = { vm.setAudioPath(it) },
+                            onDismiss = { showAudio = false },
+                        )
+                    }
                     Box {
                         var shareMenu by remember { mutableStateOf(false) }
                         IconButton(onClick = { shareMenu = true }, enabled = !vm.exporting) { Icon(Icons.Default.Share, "Share / export") }
@@ -329,6 +345,11 @@ private fun BottomPanel(vm: EditorViewModel) {
                         label = { Text("Label") }, leadingIcon = { Icon(Icons.Default.LocalOffer, null) })
                     if (sel is ShapeEl && sel.edgeSizes.isNotEmpty()) AssistChip(onClick = vm::redrawSelectedToScale,
                         label = { Text("To scale") }, leadingIcon = { Icon(Icons.Default.AspectRatio, null) })
+                    if (sel is ShapeEl && sel.closed && sel.points.size == 4 && vm.hasPhoto) AssistChip(
+                        onClick = vm::flattenPhotoFromSelected,
+                        label = { Text("Flatten photo") },
+                        leadingIcon = { Icon(Icons.Default.CropSquare, null) },
+                    )
                     if (sel is DimensionEl) AssistChip(onClick = { vm.dialog = EditorDialog.DimSize(sel.id) },
                         label = { Text("Size") }, leadingIcon = { Icon(Icons.Default.Straighten, null) })
                     if (sel is TextEl) AssistChip(onClick = { vm.dialog = EditorDialog.EditText(sel.id, sel.at) },
@@ -566,5 +587,114 @@ private fun DetailsDialog(title: String, notes: String, onDismiss: () -> Unit, o
         },
         confirmButton = { TextButton(enabled = t.isNotBlank(), onClick = { onSave(t.trim(), n.trim()) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AudioMemoDialog(
+    itemId: Long,
+    audioPath: String?,
+    onSaved: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val memo = remember { com.vk.interiornotes.util.AudioMemo(context) }
+    var recording by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    var currentPath by remember(audioPath) { mutableStateOf(audioPath) }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { memo.release() }
+    }
+
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            if (memo.startRecording(itemId) != null) recording = true
+            else Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Microphone permission is needed to record voice memos", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (recording) {
+                val f = memo.stopRecording()
+                recording = false
+                if (f != null) { currentPath = f.absolutePath; onSaved(f.absolutePath) }
+            }
+            memo.stopPlayback()
+            onDismiss()
+        },
+        title = { Text("Offline voice memo") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    when {
+                        recording -> "Recording… tap Stop when finished."
+                        playing -> "Playing saved voice memo…"
+                        currentPath != null -> "Voice memo saved offline on this wall."
+                        else -> "Record a quick voice note for this wall — works completely offline."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = {
+                        if (recording) {
+                            val f = memo.stopRecording()
+                            recording = false
+                            if (f != null) {
+                                currentPath = f.absolutePath
+                                onSaved(f.absolutePath)
+                                Toast.makeText(context, "Voice memo saved", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                                context, android.Manifest.permission.RECORD_AUDIO
+                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                if (memo.startRecording(itemId) != null) recording = true
+                                else Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
+                            } else {
+                                askMic.launch(android.Manifest.permission.RECORD_AUDIO)
+                            }
+                        }
+                    }) {
+                        Text(if (recording) "Stop" else if (currentPath != null) "Re-record" else "Record")
+                    }
+                    val path = currentPath
+                    if (path != null && !recording) {
+                        OutlinedButton(onClick = {
+                            if (playing) {
+                                memo.stopPlayback()
+                                playing = false
+                            } else {
+                                playing = true
+                                memo.play(path) { playing = false }
+                            }
+                        }) { Text(if (playing) "Stop" else "Play") }
+                    }
+                }
+                if (currentPath != null && !recording) {
+                    TextButton(onClick = {
+                        memo.stopPlayback()
+                        playing = false
+                        currentPath = null
+                        onSaved(null)
+                    }) { Text("Delete memo", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (recording) {
+                    val f = memo.stopRecording()
+                    recording = false
+                    if (f != null) { currentPath = f.absolutePath; onSaved(f.absolutePath) }
+                }
+                memo.stopPlayback()
+                onDismiss()
+            }) { Text("Done") }
+        },
     )
 }

@@ -117,6 +117,8 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showSignature by remember { mutableStateOf(false) }
     var showEstimate by remember { mutableStateOf(false) }
     var showRates by remember { mutableStateOf(false) }
+    var showQuotation by remember { mutableStateOf(false) }
+    var showStage by remember { mutableStateOf(false) }
     var ratesVersion by remember { mutableIntStateOf(0) }
     val estimate by produceState<Estimate?>(null, project?.updatedAt, ratesVersion) {
         value = withContext(Dispatchers.IO) { Estimator.forProject(repo, container.prefs, projectId) }
@@ -198,6 +200,14 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         if (p.isSigned) "Signed ✓" else "Not signed",
                         highlight = p.isSigned,
                     ) { showSignature = true }
+                    ToolCard(
+                        Icons.Default.PictureAsPdf, "Quotation PDF",
+                        "GST & milestones",
+                    ) { showQuotation = true }
+                    ToolCard(
+                        Icons.Default.Checklist, "Execution stage",
+                        p.executionStage.label,
+                    ) { showStage = true }
                 }
             }
             val list = areas
@@ -288,6 +298,37 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                 container.prefs.currency = currency
                 showRates = false
                 ratesVersion++
+            },
+        )
+    }
+    if (showQuotation && current != null) {
+        QuotationDialog(
+            initialDiscount = current.discountPct,
+            initialGst = current.gstPct,
+            initialPayment = current.paymentTerms,
+            initialTerms = current.quoteTerms,
+            estimate = estimate,
+            onDismiss = { showQuotation = false },
+            onExport = { disc, gst, pay, terms ->
+                showQuotation = false
+                exporting = true
+                scope.launch {
+                    repo.saveProject(current.copy(discountPct = disc, gstPct = gst, paymentTerms = pay, quoteTerms = terms))
+                    val file = withContext(Dispatchers.IO) { container.pdf.exportQuotation(projectId) }
+                    exporting = false
+                    if (file != null) container.pdf.share(file)
+                    else Toast.makeText(context, "Could not create quotation PDF", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+    if (showStage && current != null) {
+        ExecutionStageDialog(
+            current = current.executionStage,
+            onDismiss = { showStage = false },
+            onSelect = { st ->
+                showStage = false
+                scope.launch { repo.saveProject(current.copy(stage = st.name)) }
             },
         )
     }

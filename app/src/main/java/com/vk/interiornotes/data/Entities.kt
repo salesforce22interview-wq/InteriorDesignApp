@@ -32,6 +32,13 @@ data class ProjectEntity(
     val signaturePath: String? = null,
     /** Project progress: DRAFT, IN_PROGRESS, or COMPLETED. */
     val status: String = ProjectStatus.DRAFT.name,
+    /** Execution stage: SITE_VISIT -> DESIGN -> APPROVAL -> PRODUCTION -> INSTALLATION -> HANDOVER. */
+    val stage: String = ExecutionStage.SITE_VISIT.name,
+    /** Formal quotation settings: discount %, GST %, payment milestones, and terms. */
+    val discountPct: Double = 0.0,
+    val gstPct: Double = 18.0,
+    val paymentTerms: String = DEFAULT_PAYMENT_TERMS,
+    val quoteTerms: String = DEFAULT_QUOTE_TERMS,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
@@ -39,7 +46,25 @@ data class ProjectEntity(
     val checkedItems: Set<String> get() = checklist.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     val isSigned: Boolean get() = signedAt != null
     val projectStatus: ProjectStatus get() = ProjectStatus.from(status)
+    val executionStage: ExecutionStage get() = ExecutionStage.from(stage)
 }
+
+enum class ExecutionStage(val label: String) {
+    SITE_VISIT("Site Visit"),
+    DESIGN("2D / 3D Design"),
+    APPROVAL("Client Approval"),
+    PRODUCTION("Production"),
+    INSTALLATION("Installation"),
+    HANDOVER("Handover");
+
+    companion object {
+        fun from(raw: String?): ExecutionStage =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: SITE_VISIT
+    }
+}
+
+const val DEFAULT_PAYMENT_TERMS = "10% Booking • 40% Production • 40% Delivery • 10% Handover"
+const val DEFAULT_QUOTE_TERMS = "Valid for 15 days. Prices are based on site measurements; final billing as per actuals."
 
 enum class ProjectStatus(val label: String, val bgColor: Long, val textColor: Long) {
     DRAFT("Draft", 0xFFE9ECEF, 0xFF495057),
@@ -127,6 +152,8 @@ data class RequirementEntity(
     val drawingJson: String = "",
     /** Client's inspiration / reference photo rather than a measured wall. */
     val isReference: Boolean = false,
+    /** Offline voice memo (.m4a) recorded on site for this wall/item. */
+    val audioPath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

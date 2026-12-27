@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ProjectEntity::class, AreaEntity::class, RequirementEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -53,9 +53,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE projects ADD COLUMN stage TEXT NOT NULL DEFAULT 'SITE_VISIT'")
+                db.execSQL("ALTER TABLE projects ADD COLUMN discountPct REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN gstPct REAL NOT NULL DEFAULT 18.0")
+                db.execSQL("ALTER TABLE projects ADD COLUMN paymentTerms TEXT NOT NULL DEFAULT '$DEFAULT_PAYMENT_TERMS'")
+                db.execSQL("ALTER TABLE projects ADD COLUMN quoteTerms TEXT NOT NULL DEFAULT '$DEFAULT_QUOTE_TERMS'")
+                db.execSQL("ALTER TABLE requirements ADD COLUMN audioPath TEXT")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "interior_notes.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

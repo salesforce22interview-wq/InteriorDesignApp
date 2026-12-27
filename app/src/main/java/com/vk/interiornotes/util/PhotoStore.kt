@@ -50,6 +50,40 @@ class PhotoStore(private val context: Context) {
         return true
     }
 
+    /**
+     * Straightens a tilted wall photo by warping the 4 corner points (TL, TR, BR, BL in image pixel coords)
+     * into an upright rectangle, saving a new photo file.
+     */
+    fun flattenPerspective(sourcePath: String, corners: List<Pair<Float, Float>>): Imported? {
+        if (corners.size != 4) return null
+        val src = BitmapFactory.decodeFile(sourcePath) ?: return null
+        fun dist(a: Pair<Float, Float>, b: Pair<Float, Float>) =
+            kotlin.math.hypot((a.first - b.first).toDouble(), (a.second - b.second).toDouble()).toFloat()
+        val outW = max(dist(corners[0], corners[1]), dist(corners[3], corners[2])).roundToInt().coerceIn(200, 2400)
+        val outH = max(dist(corners[0], corners[3]), dist(corners[1], corners[2])).roundToInt().coerceIn(200, 2400)
+        val srcPts = floatArrayOf(
+            corners[0].first, corners[0].second,
+            corners[1].first, corners[1].second,
+            corners[2].first, corners[2].second,
+            corners[3].first, corners[3].second,
+        )
+        val dstPts = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
+        val m = Matrix()
+        if (!m.setPolyToPoly(srcPts, 0, dstPts, 0, 4)) {
+            src.recycle()
+            return null
+        }
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.drawBitmap(src, m, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG))
+        src.recycle()
+        val file = File(photoDir, "${UUID.randomUUID()}.jpg")
+        FileOutputStream(file).use { out.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        out.recycle()
+        return Imported(file.absolutePath, outW, outH)
+    }
+
     /** Decodes any image Uri (JPEG, PNG, WebP, HEIC, GIF, BMP...) upright and downscaled to [maxSide]. */
     private fun decodeUpright(uri: Uri, maxSide: Int): Bitmap? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

@@ -27,7 +27,7 @@ class DesignRenderer(private val density: Float) {
     private val floorColor = Color.parseColor("#D8C7AE")
     private val edgeColor = Color.parseColor("#5C4B3B")
 
-    enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER }
+    enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER, MIRROR_GLASS, FLUTED }
 
     private class Part(val box: Box3, val color: Int, val item: DesignItem, val detail: Detail = Detail.NONE)
 
@@ -175,6 +175,53 @@ class DesignRenderer(private val density: Float) {
                 val tvZ = i.height + 250f
                 if (tvZ + tvH < d.height) add(Part(local((i.length - tvW) / 2, 0f, tvZ, tvW, 40f, tvH), Color.parseColor("#22252A"), i))
             }
+            FurnitureKind.MIRROR -> listOf(Part(d.box(i), color, i, Detail.MIRROR_GLASS))
+            FurnitureKind.WINDOW_SEATING -> buildList {
+                val cushH = min(110f, i.height * 0.25f)
+                val baseH = max(100f, i.height - cushH)
+                add(Part(local(0f, 0f, 0f, i.length, i.depth, baseH), color, i, Detail.DRAWERS))
+                add(Part(local(15f, 10f, baseH, max(100f, i.length - 30f), max(100f, i.depth - 20f), cushH), Color.parseColor("#F3EFE8"), i))
+            }
+            FurnitureKind.CROCKERY -> buildList {
+                val lowerH = min(850f, i.height * 0.42f)
+                add(Part(local(0f, 0f, 0f, i.length, i.depth, lowerH), color, i, Detail.SHUTTERS))
+                if (i.height > lowerH + 200f) {
+                    add(Part(local(0f, 0f, lowerH, i.length, i.depth * 0.85f, i.height - lowerH), Color.parseColor("#D8E8EE"), i, Detail.SHUTTERS))
+                }
+            }
+            FurnitureKind.SOFA -> buildList {
+                val armW = min(180f, i.length * 0.12f)
+                val seatH = min(420f, i.height * 0.52f)
+                val backD = min(220f, i.depth * 0.28f)
+                add(Part(local(0f, 0f, 0f, i.length, backD, i.height), color, i))
+                add(Part(local(0f, backD, 0f, armW, i.depth - backD, min(620f, i.height * 0.78f)), color, i))
+                add(Part(local(i.length - armW, backD, 0f, armW, i.depth - backD, min(620f, i.height * 0.78f)), color, i))
+                add(Part(local(armW, backD, 0f, max(100f, i.length - 2 * armW), i.depth - backD, seatH), shade(color, floatArrayOf(0f, 0f, 1f)), i))
+            }
+            FurnitureKind.SHOE_RACK -> listOf(Part(d.box(i), color, i, Detail.SHUTTERS))
+            FurnitureKind.POOJA_UNIT -> buildList {
+                val baseH = min(750f, i.height * 0.36f)
+                val topH = min(260f, i.height * 0.14f)
+                add(Part(local(0f, 0f, 0f, i.length, i.depth, baseH), color, i, Detail.DRAWERS))
+                if (i.height > baseH + topH + 100f) {
+                    add(Part(local(0f, 0f, baseH, i.length, 40f, i.height - baseH - topH), Color.parseColor("#F5EBD6"), i))
+                    add(Part(local(0f, 0f, i.height - topH, i.length, i.depth, topH), color, i))
+                }
+            }
+            FurnitureKind.BOOKSHELF -> buildList {
+                add(Part(local(0f, 0f, 0f, i.length, 30f, i.height), color, i))
+                val shelves = max(2, (i.height / 380f).roundToInt())
+                for (k in 0..shelves) {
+                    val z = min(i.height - 25f, k * (i.height / shelves))
+                    add(Part(local(0f, 0f, z, i.length, i.depth, 25f), color, i))
+                }
+            }
+            FurnitureKind.KITCHEN_COUNTER -> buildList {
+                val slabH = 45f
+                add(Part(local(0f, 0f, 0f, i.length, i.depth, max(100f, i.height - slabH)), color, i, Detail.SHUTTERS))
+                add(Part(local(0f, 0f, max(100f, i.height - slabH), i.length, i.depth + 20f, slabH), Color.parseColor("#3E4348"), i))
+            }
+            FurnitureKind.WALL_PANEL -> listOf(Part(d.box(i), color, i, Detail.FLUTED))
             FurnitureKind.BED -> buildList {
                 val head = 80f
                 add(Part(local(0f, 0f, 0f, i.length, head, min(1050f, d.height)), color, i))
@@ -307,6 +354,48 @@ class DesignRenderer(private val density: Float) {
                     val a = at(0.42f, mid); val c = at(0.58f, mid)
                     canvas.drawLine(a.x, a.y, c.x, c.y, handle)
                 }
+            }
+            Detail.MIRROR_GLASS -> {
+                val style = p.item.style ?: "rect"
+                val glass = Path()
+                val steps = 28
+                when (style) {
+                    "round", "oval" -> {
+                        for (k in 0..steps) {
+                            val a = 2.0 * Math.PI * k / steps
+                            val pt = at(0.5f + 0.44f * cos(a).toFloat(), 0.5f + 0.44f * sin(a).toFloat())
+                            if (k == 0) glass.moveTo(pt.x, pt.y) else glass.lineTo(pt.x, pt.y)
+                        }
+                        glass.close()
+                    }
+                    "arch" -> {
+                        val bl = at(0.06f, 0.06f); val br = at(0.94f, 0.06f)
+                        glass.moveTo(bl.x, bl.y); glass.lineTo(br.x, br.y)
+                        for (k in 0..steps) {
+                            val a = Math.PI * k / steps
+                            val pt = at(0.5f + 0.44f * cos(a).toFloat(), 0.56f + 0.38f * sin(a).toFloat())
+                            glass.lineTo(pt.x, pt.y)
+                        }
+                        glass.close()
+                    }
+                    else -> {
+                        listOf(at(0.06f, 0.06f), at(0.94f, 0.06f), at(0.94f, 0.94f), at(0.06f, 0.94f)).forEachIndexed { idx, pt ->
+                            if (idx == 0) glass.moveTo(pt.x, pt.y) else glass.lineTo(pt.x, pt.y)
+                        }
+                        glass.close()
+                    }
+                }
+                fill.color = Color.parseColor("#CFE3EA")
+                canvas.drawPath(glass, fill)
+                stroke.color = Color.argb(180, 70, 90, 105); stroke.strokeWidth = dp(1.2f)
+                canvas.drawPath(glass, stroke)
+                // Diagonal reflection sheen
+                stroke.color = Color.argb(150, 255, 255, 255); stroke.strokeWidth = dp(1.4f)
+                line(canvas, at(0.28f, 0.72f), at(0.62f, 0.38f))
+            }
+            Detail.FLUTED -> {
+                val slats = max(6, (len / 75f).roundToInt())
+                for (k in 1 until slats) { val s = k.toFloat() / slats; line(canvas, at(s, 0.01f), at(s, 0.99f)) }
             }
             Detail.NONE -> Unit
         }

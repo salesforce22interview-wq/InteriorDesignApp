@@ -53,11 +53,17 @@ object DesignPhraseParser {
             val fullWall = Regex("""\b(full|entire|whole|complete)\s+wall\b""").containsMatchIn(clause)
             val toCeiling = Regex("""\b(full height|till (the )?ceiling|up ?to (the )?ceiling|to (the )?ceiling|floor to ceiling)\b""").containsMatchIn(clause)
             val bed = Regex("""\b(single|double|queen|king)\b""").find(clause)?.value
+            val style = when {
+                Regex("""\b(round|circle|circular)\b""").containsMatchIn(clause) -> "round"
+                Regex("""\b(arch|arched)\b""").containsMatchIn(clause) -> "arch"
+                Regex("""\b(oval|capsule)\b""").containsMatchIn(clause) -> "oval"
+                else -> null
+            }
             val finish = parseFinish(clause)?.name?.lowercase()
             val sizes = sizesOf(clause, kind)
 
             val hasContent = explicitKind != null || wall != null || position != null || fullWall || toCeiling ||
-                bed != null || finish != null || sizes.isNotEmpty()
+                bed != null || style != null || finish != null || sizes.isNotEmpty()
             if (kind == null || !hasContent) continue
 
             val remove = Regex("""\b(remove|delete|no|without|take out|get rid)\b""").containsMatchIn(clause)
@@ -80,6 +86,7 @@ object DesignPhraseParser {
                 depthMm = sizes['D'],
                 bedSize = bed,
                 finish = finish,
+                style = style,
             )
             if (action == "remove") known -= kind else known += kind
             lastKind = kind

@@ -21,6 +21,15 @@ enum class FurnitureKind(
     DRESSER("Dresser", 900f, 450f, 750f, Finish.OAK, "Dressing"),
     STUDY_TABLE("Study table", 1200f, 600f, 750f, Finish.OAK, "Study Table"),
     TV_UNIT("TV unit", 1500f, 400f, 500f, Finish.WALNUT, "TV Unit"),
+    MIRROR("Mirror", 750f, 35f, 1100f, Finish.OAK, "Mirror"),
+    WINDOW_SEATING("Window seating", 1500f, 500f, 450f, Finish.BEIGE, "Window Seating"),
+    CROCKERY("Crockery unit", 1200f, 450f, 2100f, Finish.WALNUT, "Crockery"),
+    SOFA("Sofa", 2000f, 850f, 800f, Finish.GREY, "Sofa"),
+    SHOE_RACK("Shoe rack", 900f, 350f, 900f, Finish.OAK, "Shoe Rack"),
+    POOJA_UNIT("Pooja unit", 900f, 450f, 2100f, Finish.TEAK, "Pooja Unit"),
+    BOOKSHELF("Bookshelf", 900f, 350f, 1800f, Finish.OAK, "Bookshelf"),
+    KITCHEN_COUNTER("Kitchen counter", 2100f, 600f, 850f, Finish.WHITE, "Kitchen Counter"),
+    WALL_PANEL("Wall panel", 1500f, 40f, 2400f, Finish.TEAK, "Wall Panelling"),
 }
 
 @Serializable
@@ -63,6 +72,8 @@ data class DesignItem(
     val height: Float,
     val elevation: Float = 0f,
     val finish: Finish = kind.defaultFinish,
+    /** Optional shape/style variant, e.g. "round", "arch", "oval", "rect" for mirrors. */
+    val style: String? = null,
 ) {
     /** Front elevation area in sq.ft (how carpenters price wardrobes, lofts and dressers); beds by footprint. */
     val sqft: Double get() = if (kind == FurnitureKind.BED) (length / 304.8) * (depth / 304.8) else (length / 304.8) * (height / 304.8)
@@ -120,6 +131,7 @@ data class DesignCommand(
     val depthMm: Float? = null,
     val bedSize: String? = null,
     val finish: String? = null,
+    val style: String? = null,
     val roomWidthMm: Float? = null,
     val roomDepthMm: Float? = null,
     val roomHeightMm: Float? = null,
@@ -142,7 +154,16 @@ fun parseKind(s: String?): FurnitureKind? {
         k.contains("side table") || k.contains("bedside") || k.contains("night") -> FurnitureKind.SIDE_TABLE
         k.contains("study") || k.contains("desk") || k.contains("work table") || k.contains("computer table") -> FurnitureKind.STUDY_TABLE
         k.contains("tv") || k.contains("television") || k.contains("media") || k.contains("entertainment") -> FurnitureKind.TV_UNIT
-        k.contains("dress") || k.contains("vanity") || k.contains("mirror") -> FurnitureKind.DRESSER
+        k.contains("window seat") || k.contains("window sit") || k.contains("bay seat") || k.contains("seating") || k.contains("bench") -> FurnitureKind.WINDOW_SEATING
+        k.contains("crockery") || k.contains("showcase") || k.contains("display unit") -> FurnitureKind.CROCKERY
+        k.contains("sofa") || k.contains("couch") || k.contains("settee") -> FurnitureKind.SOFA
+        k.contains("shoe") -> FurnitureKind.SHOE_RACK
+        k.contains("pooja") || k.contains("puja") || k.contains("mandir") || k.contains("temple") -> FurnitureKind.POOJA_UNIT
+        k.contains("book") || k.contains("shelf") || k.contains("shelves") -> FurnitureKind.BOOKSHELF
+        k.contains("kitchen") || k.contains("counter") -> FurnitureKind.KITCHEN_COUNTER
+        k.contains("panel") || k.contains("fluted") || k.contains("louv") -> FurnitureKind.WALL_PANEL
+        k.contains("mirror") -> FurnitureKind.MIRROR
+        k.contains("dress") || k.contains("vanity") -> FurnitureKind.DRESSER
         k.contains("bed") || Regex("""\b(cot|palang|takht)\b""").containsMatchIn(k) -> FurnitureKind.BED
         else -> null
     }

@@ -64,9 +64,12 @@ object DesignPlanner {
     private fun defaultWall(d: RoomDesign, kind: FurnitureKind): Wall = when (kind) {
         FurnitureKind.WARDROBE -> Wall.LEFT
         FurnitureKind.LOFT -> d.items.lastOrNull { it.kind == FurnitureKind.WARDROBE }?.wall ?: Wall.LEFT
-        FurnitureKind.BED, FurnitureKind.SIDE_TABLE -> d.items.lastOrNull { it.kind == FurnitureKind.BED }?.wall ?: Wall.BACK
-        FurnitureKind.DRESSER, FurnitureKind.STUDY_TABLE -> Wall.RIGHT
-        FurnitureKind.TV_UNIT -> Wall.FRONT
+        FurnitureKind.BED, FurnitureKind.SIDE_TABLE, FurnitureKind.SOFA, FurnitureKind.KITCHEN_COUNTER, FurnitureKind.WALL_PANEL ->
+            d.items.lastOrNull { it.kind == FurnitureKind.BED }?.wall ?: Wall.BACK
+        FurnitureKind.DRESSER, FurnitureKind.STUDY_TABLE, FurnitureKind.MIRROR, FurnitureKind.WINDOW_SEATING,
+        FurnitureKind.POOJA_UNIT, FurnitureKind.BOOKSHELF -> Wall.RIGHT
+        FurnitureKind.CROCKERY -> Wall.LEFT
+        FurnitureKind.TV_UNIT, FurnitureKind.SHOE_RACK -> Wall.FRONT
     }
 
     private fun offsetFor(wall: Wall, wallLen: Float, length: Float, position: String?, fallback: Float): Float {
@@ -97,9 +100,9 @@ object DesignPlanner {
             else -> kind.length
         }.coerceIn(300f, wl)
         val depth = (c.depthMm ?: if (kind == FurnitureKind.BED) bed?.second ?: kind.depth else kind.depth)
-            .coerceIn(150f, otherLen * 0.8f)
+            .coerceIn(25f, otherLen * 0.8f)
 
-        var elevation = 0f
+        var elevation = if (kind == FurnitureKind.MIRROR) 1050f else 0f
         var height: Float
         if (kind == FurnitureKind.LOFT) {
             elevation = ward?.height ?: 2100f
@@ -114,6 +117,7 @@ object DesignPlanner {
                 kind == FurnitureKind.WARDROBE && loft != null -> loft.elevation
                 else -> kind.height
             }.coerceIn(200f, d.height)
+            if (elevation + height > d.height) elevation = max(0f, d.height - height)
         }
 
         val defaultOffset = when (kind) {
@@ -126,6 +130,7 @@ object DesignPlanner {
             offset = offsetFor(wall, wl, length, c.position, defaultOffset),
             length = length, depth = depth, height = height, elevation = elevation,
             finish = parseFinish(c.finish) ?: kind.defaultFinish,
+            style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() },
         )
         val (placed, clash) = fit(d, item)
         val nd = relinkLofts(d.copy(items = d.items + placed))
@@ -179,7 +184,7 @@ object DesignPlanner {
             else -> target.length
         }.coerceIn(300f, wl)
         if (abs(length - target.length) > 1f) changes += "length ${formatLen(length, feet)}"
-        val depth = (c.depthMm ?: if (target.kind == FurnitureKind.BED) bed?.second ?: target.depth else target.depth).coerceIn(150f, 3000f)
+        val depth = (c.depthMm ?: if (target.kind == FurnitureKind.BED) bed?.second ?: target.depth else target.depth).coerceIn(25f, 3000f)
         if (abs(depth - target.depth) > 1f) changes += "depth ${formatLen(depth, feet)}"
         var height = when {
             c.toCeiling == true -> d.height - target.elevation - (if (target.kind == FurnitureKind.LOFT) 0f else loftOn(d, wall)?.height ?: 0f)
@@ -204,7 +209,9 @@ object DesignPlanner {
         if (target.kind == FurnitureKind.LOFT && height + target.elevation > d.height) height = d.height - target.elevation
         length = min(length, wl)
 
-        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish)
+        val style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() } ?: target.style
+        if (style != target.style && style != null) changes += "$style style"
+        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish, style = style)
         val others = d.copy(items = d.items.filterNot { it.id == target.id })
         val (placed, clash) = fit(others, updated)
         updated = placed

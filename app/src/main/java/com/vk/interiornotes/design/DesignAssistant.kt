@@ -20,10 +20,16 @@ class DesignAssistant(private val gemini: GeminiClient) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true; explicitNulls = false }
 
-    suspend fun interpret(text: String, design: RoomDesign, feet: Boolean, selectedId: String?): Reply {
+    suspend fun interpret(
+        text: String,
+        design: RoomDesign,
+        feet: Boolean,
+        selectedId: String?,
+        imageBytes: ByteArray? = null,
+    ): Reply {
         var note: String? = null
         if (gemini.enabled) {
-            val ai = runCatching { withContext(Dispatchers.IO) { ask(text, design, selectedId) } }
+            val ai = runCatching { withContext(Dispatchers.IO) { ask(text, design, selectedId, imageBytes) } }
             val res = ai.getOrNull()
             if (res != null && res.commands.isNotEmpty()) {
                 val result = DesignPlanner.apply(design, res.commands, feet, selectedId)
@@ -32,6 +38,8 @@ class DesignAssistant(private val gemini: GeminiClient) {
             }
             note = if (res != null) res.reply.ifBlank { null }
             else "AI: ${ai.exceptionOrNull()?.message ?: "failed"}. Used offline mode."
+        } else if (imageBytes != null) {
+            return Reply(design, emptyList(), usedAi = false, note = "Reference photos need a Gemini API key in My business → AI design assistant.")
         }
         val commands = DesignPhraseParser.parse(text, design)
         if (commands.isEmpty()) {
@@ -44,38 +52,47 @@ class DesignAssistant(private val gemini: GeminiClient) {
         return Reply(result.design, result.messages, usedAi = false, note = note)
     }
 
-    private fun ask(request: String, design: RoomDesign, selectedId: String?): AiResponse {
+    private fun ask(request: String, design: RoomDesign, selectedId: String?, imageBytes: ByteArray?): AiResponse {
         val items = buildJsonArray {
             for (i in design.items) add(buildJsonObject {
                 put("id", i.id); put("item", i.kind.name.lowercase()); put("wall", i.wall.name.lowercase())
                 put("offsetMm", i.offset.roundToInt()); put("lengthMm", i.length.roundToInt()); put("depthMm", i.depth.roundToInt())
                 put("heightMm", i.height.roundToInt()); put("elevationMm", i.elevation.roundToInt()); put("finish", i.finish.name.lowercase())
+                i.style?.let { put("style", it) }
             })
         }
+        val refNote = if (imageBytes != null) {
+            "\nA reference photo is attached. Inspect the photo carefully: identify the furniture/architectural item(s) shown " +
+                "(e.g. arch/round mirror, fluted wall panel, window seating, wardrobe + loft, TV unit, crockery unit, dresser, study table), " +
+                "their closest finish colour, shape/style, and proportions, and emit commands to place them into this room as requested."
+        } else ""
         val prompt = """
 You are the layout assistant inside an interior design app used by Indian interior designers.
-Convert the designer's request into JSON commands that edit a bedroom design.
+Convert the designer's request into JSON commands that edit a room design.
 
 Room in mm: width ${design.width.roundToInt()} (back and front walls), depth ${design.depth.roundToInt()} (left and right walls), height ${design.height.roundToInt()}.
 Current items: $items
 Selected item id: ${selectedId ?: "none"}
 
-Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit. Walls: back, front, left, right.
+Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit, mirror, window_seating, crockery, sofa, shoe_rack, pooja_unit, bookshelf, kitchen_counter, wall_panel.
+Walls: back, front, left, right.
 position: center, left, right (as seen standing in the room facing that wall), or both (side tables).
 Actions: add, update (resize, recolour or move an existing item), remove, clear (all furniture), room (set room size).
 Use update, not add, when that item already exists unless the designer clearly wants another one.
 Sizes are millimetres (1 ft = 304.8 mm, 1 in = 25.4 mm). lengthMm runs along the wall, depthMm into the room.
 fullWall true for full wall / wall to wall. toCeiling true for floor to ceiling. bedSize: single, double, queen or king.
 finish: oak, walnut, teak, white, grey, beige, black, blue, green or pink.
+style: for mirror use "rect", "round", "arch", or "oval".
 Leave out any size the designer did not say; the app applies standard sizes and keeps a loft on top of its wardrobe.
 If the request is a question or a suggestion request, still propose a sensible layout as commands and explain it in reply.
-The request may be English, Hindi, Telugu or mixed.
+The request may be English, Hindi, Telugu or mixed.$refNote
 
-Command fields: action, item, wall, position, fullWall, toCeiling, lengthMm, heightMm, depthMm, bedSize, finish, roomWidthMm, roomDepthMm, roomHeightMm.
+Command fields: action, item, wall, position, fullWall, toCeiling, lengthMm, heightMm, depthMm, bedSize, finish, style, roomWidthMm, roomDepthMm, roomHeightMm.
 Reply only with JSON: {"commands":[...],"reply":"one short sentence for the designer"}
 
-Request: "$request"
+Request: "${request.ifBlank { "Add the furniture shown in the attached reference photo to this room" }}"
 """.trimIndent()
-        return json.decodeFromString(AiResponse.serializer(), gemini.generate(prompt, fast = true, timeoutMs = 30_000))
+        val raw = gemini.generate(prompt, image = imageBytes, fast = imageBytes == null, timeoutMs = if (imageBytes != null) 60_000 else 30_000)
+        return json.decodeFromString(AiResponse.serializer(), raw)
     }
 }

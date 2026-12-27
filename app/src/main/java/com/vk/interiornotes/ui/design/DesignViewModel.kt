@@ -1,5 +1,6 @@
 package com.vk.interiornotes.ui.design
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,8 @@ import com.vk.interiornotes.design.RoomDesign
 import com.vk.interiornotes.design.roomFromMeasurements
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.LengthUnit
+import com.vk.interiornotes.util.GeminiClient
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,13 +81,27 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         }
     }
 
-    fun submit(text: String) {
+    fun submit(text: String, imageUri: Uri? = null) {
         val d = design ?: return
-        if (text.isBlank() || busy) return
-        log += LogEntry(text.trim(), fromUser = true)
+        if ((text.isBlank() && imageUri == null) || busy) return
+        val cleanText = text.trim()
+        val label = when {
+            imageUri != null && cleanText.isNotEmpty() -> "[Ref photo] $cleanText"
+            imageUri != null -> "[Ref photo] Place this in the room"
+            else -> cleanText
+        }
+        log += LogEntry(label, fromUser = true)
         busy = true
         viewModelScope.launch {
-            val reply = assistant.interpret(text.trim(), d, feet, selectedId)
+            val jpeg = if (imageUri != null) {
+                withContext(Dispatchers.IO) {
+                    val imported = container.photos.import(imageUri, maxSide = 1400)
+                    val bytes = imported?.let { GeminiClient.jpegForUpload(it.path, maxSide = 1400) }
+                    imported?.let { File(it.path).delete() }
+                    bytes
+                }
+            } else null
+            val reply = assistant.interpret(cleanText, d, feet, selectedId, imageBytes = jpeg)
             busy = false
             if (reply.design != d) {
                 pushUndo()

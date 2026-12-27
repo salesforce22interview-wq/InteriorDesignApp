@@ -3,9 +3,11 @@ package com.vk.interiornotes.ui.design
 import android.app.Activity
 import android.content.Intent
 import android.graphics.RectF
+import android.net.Uri
 import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -40,7 +42,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
@@ -122,10 +126,15 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
     var yaw by remember { mutableFloatStateOf(-32f) }
     var pitch by remember { mutableFloatStateOf(32f) }
     var input by rememberSaveable { mutableStateOf("") }
+    var attachedImage by remember { mutableStateOf<Uri?>(null) }
     var editing by remember { mutableStateOf(false) }
     var roomDialog by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val pickRef = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) attachedImage = uri
+    }
 
     fun viewFrom(targetYaw: Float, targetPitch: Float) {
         scope.launch {
@@ -362,13 +371,26 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                             }
                         }
                     }
+                    if (attachedImage != null) {
+                        AssistChip(
+                            onClick = { attachedImage = null },
+                            label = { Text("Reference photo attached", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = { Icon(Icons.Default.AddPhotoAlternate, null, Modifier.size(16.dp)) },
+                            trailingIcon = { Icon(Icons.Default.Close, "Remove", Modifier.size(16.dp)) },
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            pickRef.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) { Icon(Icons.Default.AddPhotoAlternate, "Attach reference photo") }
                         OutlinedTextField(
                             input, { input = it },
-                            placeholder = { Text(if (vm.aiEnabled) "Describe changes (AI)…" else "e.g. wardrobe on left wall 7 ft") },
+                            placeholder = { Text(if (attachedImage != null) "Where to place it? (optional)" else if (vm.aiEnabled) "Describe changes (AI)…" else "e.g. wardrobe on left wall 7 ft") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { vm.submit(input); input = "" }),
+                            keyboardActions = KeyboardActions(onSend = {
+                                vm.submit(input, attachedImage); input = ""; attachedImage = null
+                            }),
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = {
@@ -381,7 +403,10 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                             }
                         }) { Icon(Icons.Default.Mic, "Speak") }
                         if (vm.busy) CircularProgressIndicator(Modifier.size(24.dp))
-                        else IconButton(onClick = { vm.submit(input); input = "" }, enabled = input.isNotBlank()) {
+                        else IconButton(
+                            onClick = { vm.submit(input, attachedImage); input = ""; attachedImage = null },
+                            enabled = input.isNotBlank() || attachedImage != null,
+                        ) {
                             Icon(Icons.AutoMirrored.Filled.Send, "Send")
                         }
                     }
@@ -440,6 +465,7 @@ private fun ItemDialog(
     var height by remember { mutableStateOf(h0) }
     var finish by remember { mutableStateOf(item.finish) }
     var wall by remember { mutableStateOf(item.wall) }
+    var style by remember { mutableStateOf(item.style ?: "rect") }
     val unit = if (feet) "ft" else "mm"
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -458,6 +484,14 @@ private fun ItemDialog(
                 Text("Wall", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Wall.entries.forEach { w -> FilterChip(selected = wall == w, onClick = { wall = w }, label = { Text(w.label.removeSuffix(" wall")) }) }
+                }
+                if (item.kind == FurnitureKind.MIRROR) {
+                    Text("Shape", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("rect" to "Rect", "round" to "Round", "arch" to "Arch", "oval" to "Oval").forEach { (id, label) ->
+                            FilterChip(selected = style == id, onClick = { style = id }, label = { Text(label) })
+                        }
+                    }
                 }
                 Text("Finish", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -483,6 +517,7 @@ private fun ItemDialog(
                         depthMm = if (depth != d0) fromField(depth, feet) else null,
                         heightMm = if (height != h0) fromField(height, feet) else null,
                         finish = finish.name.lowercase(),
+                        style = if (item.kind == FurnitureKind.MIRROR) style else null,
                     ),
                 )
             }) { Text("Save") }

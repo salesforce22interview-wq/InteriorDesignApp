@@ -1,9 +1,20 @@
 package com.vk.interiornotes.ui.projects
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +90,11 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     val scope = rememberCoroutineScope()
     val projects by remember { repo.observeProjects() }.collectAsState(initial = null)
     val branding = remember { container.prefs.branding }
+    val logoBmp by produceState<Bitmap?>(null, branding.logoPath) {
+        value = branding.logoPath?.let { path ->
+            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+        }
+    }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var deleting by remember { mutableStateOf<ProjectWithCount?>(null) }
@@ -124,7 +140,23 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                 actions = {
                     if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
                     else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
-                    IconButton(onClick = onBranding) { Icon(Icons.Default.Storefront, "My business") }
+                    IconButton(onClick = onBranding) {
+                        val bmp = logoBmp
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "My business",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White, CircleShape)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                            )
+                        } else {
+                            Icon(Icons.Default.Storefront, "My business")
+                        }
+                    }
                 },
             )
         },

@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -56,6 +58,8 @@ import com.vk.interiornotes.util.MapPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (ProjectEntity) -> Unit) {
     val container = appContainer()
@@ -143,9 +147,16 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
                 EmailField(email, { email = it }, label = "Email (optional)", modifier = Modifier.fillMaxWidth())
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     ProjectStatus.entries.forEach { st ->
-                        FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.label) })
+                        FilterChip(
+                            selected = status == st,
+                            onClick = { status = st },
+                            label = { Text(st.label, maxLines = 1) },
+                        )
                     }
                 }
 
@@ -163,26 +174,27 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     onOpen = { MapLinks.open(context, point, link, locationName.ifBlank { name }) },
                     onClear = { point = null; link = "" },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     OutlinedButton(
                         onClick = {
                             permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         },
                         enabled = !locating,
-                        modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
-                        Text("I'm here", Modifier.padding(start = 6.dp))
+                        Text("I'm here", Modifier.padding(start = 6.dp), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
                             Toast.makeText(context, "Find the flat, tap Share → Interior Site Notes", Toast.LENGTH_LONG).show()
                             MapLinks.openForPicking(context, locationName, point)
                         },
-                        modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.Map, null, Modifier.size(18.dp))
-                        Text("Google Maps", Modifier.padding(start = 6.dp))
+                        Text("Google Maps", Modifier.padding(start = 6.dp), maxLines = 1)
                     }
                 }
                 Text(

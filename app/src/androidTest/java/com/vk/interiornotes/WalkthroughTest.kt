@@ -39,6 +39,7 @@ class WalkthroughTest {
         )
         pause(2500)
         allowPermissions()
+        dumpState("start")
 
         step("Interior Site Notes: every feature, shown on a real phone")
 
@@ -159,7 +160,16 @@ class WalkthroughTest {
         } catch (t: Throwable) {
             Log.e(TAG, "Section '$name' failed: ${t.message}")
             failures += "$name (${t.message?.take(120)})"
+            dumpState("fail_$name")
         }
+    }
+
+    /** Saves a screenshot and the UI tree so failures can be diagnosed from the CI artifacts. */
+    private fun dumpState(name: String) {
+        runCatching {
+            File(context.filesDir, "$name.xml").outputStream().use { device.dumpWindowHierarchy(it) }
+            device.takeScreenshot(File(context.filesDir, "$name.png"))
+        }.onFailure { Log.e(TAG, "could not dump $name: ${it.message}") }
     }
 
     private fun step(caption: String) {

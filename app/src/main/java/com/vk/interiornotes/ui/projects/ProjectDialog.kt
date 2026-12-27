@@ -59,7 +59,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (ProjectEntity) -> Unit) {
     val container = appContainer()

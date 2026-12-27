@@ -354,7 +354,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     fun deleteSelected() {
         val id = selectedId ?: return
-        commit(drawing.copy(elements = drawing.elements.filterNot { it.id == id }))
+        commit(drawing.copy(elements = drawing.elements.filterNot { it.id == id || (it is DimensionEl && it.ownerShapeId == id) }))
         selectedId = null
     }
 
@@ -616,7 +616,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val target = clampToPage(snapToVertex(p, tol, excludeId = s.id) ?: p)
                 val moved = moveVertex(s, d.index, target)
                 val inPage = moved.copy(points = moved.points.map(::clampToPage))
-                drawing = base.copy(elements = base.elements.map { if (it.id == s.id) inPage else it })
+                drawing = syncInnerShape(base, inPage, updateSizes = true)
             }
             is Drag.DimEnd -> {
                 val dim = base.elements.firstOrNull { it.id == d.dimId } as? DimensionEl ?: return
@@ -633,7 +633,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val dx = limit(raw.x, -pts.minOf { it.x }, drawing.width - pts.maxOf { it.x })
                 val dy = limit(raw.y, -pts.minOf { it.y }, drawing.height - pts.maxOf { it.y })
                 val moved = translate(d.original, Pt(dx, dy))
-                drawing = base.copy(elements = base.elements.map { if (it.id == moved.id) moved else it })
+                drawing = if (moved is ShapeEl) syncInnerShape(base, moved, updateSizes = false)
+                else base.copy(elements = base.elements.map { if (it.id == moved.id) moved else it })
             }
             null -> Unit
         }
@@ -841,13 +842,52 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         val cy = sb[1] + (sb[3] - sb[1]) * 0.25f
         val minGap = 6f
         val gaps = buildList<Element> {
-            if (sb[1] - hb[1] > minGap) add(DimensionEl(a = Pt(cx, hb[1]), b = Pt(cx, sb[1]), size = measurementFromMm((sb[1] - hb[1]) * scale, unit)))
-            if (hb[3] - sb[3] > minGap) add(DimensionEl(a = Pt(cx, sb[3]), b = Pt(cx, hb[3]), size = measurementFromMm((hb[3] - sb[3]) * scale, unit)))
-            if (sb[0] - hb[0] > minGap) add(DimensionEl(a = Pt(hb[0], cy), b = Pt(sb[0], cy), size = measurementFromMm((sb[0] - hb[0]) * scale, unit)))
-            if (hb[2] - sb[2] > minGap) add(DimensionEl(a = Pt(sb[2], cy), b = Pt(hb[2], cy), size = measurementFromMm((hb[2] - sb[2]) * scale, unit)))
+            if (sb[1] - hb[1] > minGap) add(DimensionEl(a = Pt(cx, hb[1]), b = Pt(cx, sb[1]), size = measurementFromMm((sb[1] - hb[1]) * scale, unit), ownerShapeId = shape.id))
+            if (hb[3] - sb[3] > minGap) add(DimensionEl(a = Pt(cx, sb[3]), b = Pt(cx, hb[3]), size = measurementFromMm((hb[3] - sb[3]) * scale, unit), ownerShapeId = shape.id))
+            if (sb[0] - hb[0] > minGap) add(DimensionEl(a = Pt(hb[0], cy), b = Pt(sb[0], cy), size = measurementFromMm((sb[0] - hb[0]) * scale, unit), ownerShapeId = shape.id))
+            if (hb[2] - sb[2] > minGap) add(DimensionEl(a = Pt(sb[2], cy), b = Pt(hb[2], cy), size = measurementFromMm((hb[2] - sb[2]) * scale, unit), ownerShapeId = shape.id))
         }
         commit(drawing.copy(elements = drawing.elements + enriched + gaps))
         selectedId = enriched.id
+    }
+
+    /** Recomputes an inner shape's auto-gap lines (and optionally its width/height) live while dragging or resizing. */
+    private fun syncInnerShape(base: Drawing, updated: ShapeEl, updateSizes: Boolean): Drawing {
+        val withoutGaps = base.elements.filterNot { it is DimensionEl && it.ownerShapeId == updated.id }
+        val othersOnly = withoutGaps.filterNot { it.id == updated.id }
+        val scale = base.copy(elements = othersOnly).mmPerUnit()
+        val center = if (updated.points.isNotEmpty())
+            Pt(updated.points.map { it.x }.average().toFloat(), updated.points.map { it.y }.average().toFloat())
+        else null
+        val host = center?.let { c ->
+            othersOnly.filterIsInstance<ShapeEl>()
+                .filter { it.closed && it.points.size >= 3 && Geometry.pointInPolygon(c, it.points) }
+                .minByOrNull { abs(Geometry.signedArea(it.points)) }
+        }
+        if (scale == null || host == null || !updated.closed || updated.points.size != 4) {
+            return base.copy(elements = withoutGaps.map { if (it.id == updated.id) updated else it })
+        }
+        val unit = lastUnit
+        val sb = Geometry.bounds(updated.points)
+        val hb = Geometry.bounds(host.points)
+        val finalShape = if (updateSizes) {
+            val wMm = (sb[2] - sb[0]) * scale
+            val hMm = (sb[3] - sb[1]) * scale
+            val newSizes = updated.edgeSizes.toMutableMap()
+            if (wMm > 1) newSizes[0] = measurementFromMm(wMm, unit)
+            if (hMm > 1) newSizes[1] = measurementFromMm(hMm, unit)
+            updated.copy(edgeSizes = newSizes)
+        } else updated
+        val cx = sb[0] + (sb[2] - sb[0]) * 0.25f
+        val cy = sb[1] + (sb[3] - sb[1]) * 0.25f
+        val minGap = 6f
+        val gaps = buildList<Element> {
+            if (sb[1] - hb[1] > minGap) add(DimensionEl(a = Pt(cx, hb[1]), b = Pt(cx, sb[1]), size = measurementFromMm((sb[1] - hb[1]) * scale, unit), ownerShapeId = updated.id))
+            if (hb[3] - sb[3] > minGap) add(DimensionEl(a = Pt(cx, sb[3]), b = Pt(cx, hb[3]), size = measurementFromMm((hb[3] - sb[3]) * scale, unit), ownerShapeId = updated.id))
+            if (sb[0] - hb[0] > minGap) add(DimensionEl(a = Pt(hb[0], cy), b = Pt(sb[0], cy), size = measurementFromMm((sb[0] - hb[0]) * scale, unit), ownerShapeId = updated.id))
+            if (hb[2] - sb[2] > minGap) add(DimensionEl(a = Pt(sb[2], cy), b = Pt(hb[2], cy), size = measurementFromMm((hb[2] - sb[2]) * scale, unit), ownerShapeId = updated.id))
+        }
+        return base.copy(elements = withoutGaps.map { if (it.id == updated.id) finalShape else it } + gaps)
     }
 
     private fun measurementFromMm(mm: Double, unit: LengthUnit): Measurement {

@@ -136,6 +136,8 @@ data class DimensionEl(
     val a: Pt,
     val b: Pt,
     val size: Measurement? = null,
+    /** Set on auto-generated gap lines so they update (and delete) automatically when their inner shape moves or resizes. */
+    val ownerShapeId: String? = null,
 ) : Element()
 
 @Serializable

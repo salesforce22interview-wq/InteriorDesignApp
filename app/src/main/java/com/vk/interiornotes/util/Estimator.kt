@@ -1,6 +1,7 @@
 package com.vk.interiornotes.util
 
 import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.design.RoomDesign
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.ShapeEl
 import java.text.NumberFormat
@@ -41,6 +42,14 @@ object Estimator {
                     val sqft = s.areaSqFt() ?: continue
                     lines += EstimateLine(area.name, item.title, s.label, sqft, rate)
                 }
+            }
+            // Furniture placed in the 3D design, unless the same unit was already measured on a sketch.
+            val sketched = lines.filter { it.room == area.name }.map { it.label.lowercase() }
+            RoomDesign.fromJson(area.design)?.items?.forEach { d ->
+                val label = d.kind.rateLabel
+                if (sketched.any { it.contains(label.lowercase()) }) return@forEach
+                val rate = rateFor(label, rates) ?: return@forEach
+                lines += EstimateLine(area.name, "3D design", label, d.sqft, rate)
             }
         }
         return Estimate(lines, prefs.currency)

@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +78,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
+fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit, onOpenDesign: (Long) -> Unit) {
     val container = appContainer()
     val repo = container.repository
     val context = LocalContext.current
@@ -195,6 +197,24 @@ fun AreaScreen(areaId: Long, onBack: () -> Unit, onOpenItem: (Long) -> Unit) {
                         color = if (a.hasRequirements) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+            val designCount = remember(a.design) { com.vk.interiornotes.design.RoomDesign.fromJson(a.design)?.items?.size ?: 0 }
+            Card(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clickable { onOpenDesign(areaId) },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ViewInAr, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text("3D design", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (designCount > 0) "$designCount item(s) placed. Tap to view or change by voice"
+                            else "Say \"wardrobe with center bed and full wall loft\" and see it in 3D",
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(Icons.Default.Mic, null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }

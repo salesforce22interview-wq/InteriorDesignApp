@@ -121,6 +121,8 @@ data class AreaEntity(
     val material: String = "",
     val budget: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** Voice / AI room design (furniture layout) as JSON; null until the designer opens 3D design. */
+    val design: String? = null,
 ) {
     val tagList: List<String> get() = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     val hasRequirements: Boolean get() = tags.isNotBlank() || material.isNotBlank() || budget.isNotBlank() || notes.isNotBlank()

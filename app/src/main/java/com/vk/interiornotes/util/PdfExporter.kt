@@ -18,6 +18,11 @@ import com.vk.interiornotes.data.ProjectEntity
 import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.data.RequirementEntity
 import com.vk.interiornotes.data.SITE_CHECKLIST
+import com.vk.interiornotes.design.DesignPlanner
+import com.vk.interiornotes.design.DesignRenderer
+import com.vk.interiornotes.design.RoomDesign
+import com.vk.interiornotes.design.formatLen
+import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.MarkerEl
@@ -68,6 +73,12 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             for (item in items) {
                 val page = newPage()
                 drawItem(page.canvas, project, area, item, renderer, brand, "Page $pageNo")
+                doc.finishPage(page)
+            }
+            val design = RoomDesign.fromJson(area.design)
+            if (design != null && design.items.isNotEmpty()) {
+                val page = newPage()
+                drawDesignPage(page.canvas, area, design, brand, "Page $pageNo")
                 doc.finishPage(page)
             }
         }
@@ -196,6 +207,52 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         return file
     }
 
+    /** The room's 3D design (3D view, top view and furniture list) as a branded A4 JPEG. */
+    suspend fun exportDesignImage(areaId: Long): File? {
+        val area = repo.getArea(areaId) ?: return null
+        val project = repo.getProject(area.projectId) ?: return null
+        val design = RoomDesign.fromJson(area.design) ?: return null
+        val scale = 1240f / pageW
+        val bmp = Bitmap.createBitmap(1240, (pageH * scale).toInt(), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.WHITE)
+        c.scale(scale, scale)
+        val brand = BrandingPainter(prefs.branding, 1f)
+        drawDesignPage(c, area, design, brand, "")
+        brand.recycle()
+        val file = File(exportDir(), "${safeName(project.name)}_${safeName(area.name)}_3D_design.jpg")
+        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        bmp.recycle()
+        return file
+    }
+
+    private fun drawDesignPage(c: Canvas, area: AreaEntity, design: RoomDesign, brand: BrandingPainter, pageLabel: String) {
+        val feet = prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
+        var y = brand.drawHeader(c, margin, margin - 8f, pageW - 2 * margin) + 14f
+        c.drawText("${area.name} – 3D design", margin, y + 14f, titlePaint)
+        val dims = "Room ${formatLen(design.width, feet)} × ${formatLen(design.depth, feet)} × ${formatLen(design.height, feet)}"
+        c.drawText(dims, pageW - margin - mutedPaint.measureText(dims), y + 12f, mutedPaint)
+        y += 26f
+        val r = DesignRenderer(density = 0.75f)
+        val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.parseColor("#DEE2E6"); strokeWidth = 1f }
+        val view3d = RectF(margin, y, pageW - margin, y + 320f)
+        r.draw3D(c, design, view3d, -32f, 32f, null, feet)
+        c.drawRect(view3d, frame)
+        y = view3d.bottom + 8f
+        val plan = RectF(margin, y, pageW - margin, y + 240f)
+        r.drawPlan(c, design, plan, null, feet)
+        c.drawRect(plan, frame)
+        y = plan.bottom + 18f
+        c.drawText("Furniture", margin, y, headPaint)
+        y += 14f
+        for (i in design.items) {
+            if (y > pageH - margin - footerSpace) break
+            c.drawText("•  " + DesignPlanner.describe(i, feet).replaceFirstChar { it.uppercase() }, margin, y, bodyPaint)
+            y += 14f
+        }
+        brand.drawFooter(c, margin, pageH - 18f, pageW - 2 * margin, pageLabel)
+    }
+
     /** Item sketch as DXF (AutoCAD / SketchUp) or SVG, in millimetres. */
     suspend fun exportCad(requirementId: Long, dxf: Boolean): Pair<File, Boolean>? {
         val item = repo.getRequirement(requirementId) ?: return null
@@ -215,6 +272,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             "pdf" -> "application/pdf" to "Share requirements PDF"
             "dxf" -> "application/octet-stream" to "Share DXF drawing"
             "svg" -> "image/svg+xml" to "Share SVG drawing"
+            "jpg" -> "image/jpeg" to if (file.name.contains("3D_design")) "Share 3D design" else "Share sketch image"
             else -> "image/jpeg" to "Share sketch image"
         }
         val send = Intent(Intent.ACTION_SEND).apply {

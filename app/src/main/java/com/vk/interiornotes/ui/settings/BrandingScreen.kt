@@ -74,6 +74,8 @@ fun BrandingScreen(onBack: () -> Unit) {
     var email by remember { mutableStateOf(initial.email) }
     var website by remember { mutableStateOf(initial.website) }
     var address by remember { mutableStateOf(initial.address) }
+    var aiKey by remember { mutableStateOf(prefs.aiKey) }
+    var aiModel by remember { mutableStateOf(prefs.aiModel) }
     var logoVersion by remember { mutableIntStateOf(0) }
     val logo by produceState<Bitmap?>(null, logoVersion) {
         value = withContext(Dispatchers.IO) {
@@ -94,6 +96,8 @@ fun BrandingScreen(onBack: () -> Unit) {
             studioName = studio.trim(), designerName = designer.trim(), phone = phone.trim(),
             email = email.trim(), address = address.trim(), website = website.trim(),
         )
+        prefs.aiKey = aiKey
+        prefs.aiModel = aiModel
         Toast.makeText(context, "Business details saved", Toast.LENGTH_SHORT).show()
         onBack()
     }
@@ -149,6 +153,19 @@ fun BrandingScreen(onBack: () -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(address, { address = it }, label = { Text("Office address") }, minLines = 2,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth())
+
+            Text("AI design assistant", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+            Text(
+                "Optional. With a free Gemini API key (aistudio.google.com → Get API key) the 3D designer understands " +
+                    "any phrasing, including Hindi or Telugu. Without it, simple voice commands still work offline.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(aiKey, { aiKey = it.trim() }, label = { Text("Gemini API key") }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(aiModel, { aiModel = it.trim() }, label = { Text("Model") }, singleLine = true,
+                supportingText = { Text("Default gemini-2.5-flash") }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

@@ -35,6 +35,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.vk.interiornotes.data.ProjectEntity
 import com.vk.interiornotes.ui.area.AreaScreen
+import com.vk.interiornotes.ui.design.DesignScreen
 import com.vk.interiornotes.ui.editor.EditorScreen
 import com.vk.interiornotes.ui.project.ProjectScreen
 import com.vk.interiornotes.ui.projects.ProjectDialog
@@ -90,7 +91,11 @@ private fun AppNav() {
                 areaId = entry.arguments!!.getLong("id"),
                 onBack = { nav.popBackStack() },
                 onOpenItem = { nav.navigate("editor/$it") },
+                onOpenDesign = { nav.navigate("design/$it") },
             )
+        }
+        composable("design/{id}", idArg) { entry ->
+            DesignScreen(areaId = entry.arguments!!.getLong("id"), onBack = { nav.popBackStack() })
         }
         composable("editor/{id}", idArg) { entry ->
             EditorScreen(

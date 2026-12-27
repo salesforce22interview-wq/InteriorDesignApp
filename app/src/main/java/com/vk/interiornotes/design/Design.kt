@@ -1,0 +1,199 @@
+package com.vk.interiornotes.design
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.UUID
+import kotlin.math.roundToInt
+
+@Serializable
+enum class FurnitureKind(
+    val label: String,
+    val length: Float,
+    val depth: Float,
+    val height: Float,
+    val defaultFinish: Finish,
+    val rateLabel: String,
+) {
+    WARDROBE("Wardrobe", 1800f, 600f, 2100f, Finish.OAK, "Wardrobe"),
+    LOFT("Loft", 1800f, 600f, 600f, Finish.OAK, "Loft"),
+    BED("Bed", 1525f, 2030f, 450f, Finish.WALNUT, "Bed"),
+    SIDE_TABLE("Side table", 450f, 400f, 550f, Finish.WALNUT, "Side Table"),
+    DRESSER("Dresser", 900f, 450f, 750f, Finish.OAK, "Dressing"),
+}
+
+@Serializable
+enum class Finish(val label: String, val colorHex: String) {
+    OAK("Oak", "#C8A27A"),
+    WALNUT("Walnut", "#7A5235"),
+    TEAK("Teak", "#9B6B3D"),
+    WHITE("White", "#F1F0EC"),
+    GREY("Grey", "#9AA0A6"),
+    BEIGE("Beige", "#E3D5B8"),
+    BLACK("Black", "#3A3A3A"),
+    BLUE("Blue", "#5C7A99"),
+    GREEN("Sage", "#8FA58A"),
+    PINK("Blush", "#D8A7A0"),
+}
+
+/**
+ * Walls seen in plan view with the back wall at the top. Offsets along a wall are measured from x = 0
+ * (back / front walls) or y = 0 (left / right walls).
+ */
+@Serializable
+enum class Wall(val label: String) {
+    BACK("Back wall"), RIGHT("Right wall"), FRONT("Front wall"), LEFT("Left wall");
+
+    val alongX: Boolean get() = this == BACK || this == FRONT
+
+    /** True when "left" (as seen facing this wall from inside the room) is the low-offset end. */
+    val leftIsLow: Boolean get() = this == BACK || this == RIGHT
+}
+
+/** A piece of furniture standing against [wall]: [length] runs along the wall, [depth] comes into the room. */
+@Serializable
+data class DesignItem(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: FurnitureKind,
+    val wall: Wall,
+    val offset: Float,
+    val length: Float,
+    val depth: Float,
+    val height: Float,
+    val elevation: Float = 0f,
+    val finish: Finish = kind.defaultFinish,
+) {
+    /** Front elevation area in sq.ft (how carpenters price wardrobes, lofts and dressers); beds by footprint. */
+    val sqft: Double get() = if (kind == FurnitureKind.BED) (length / 304.8) * (depth / 304.8) else (length / 304.8) * (height / 304.8)
+}
+
+data class Box3(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float) {
+    val x2 get() = x + w
+    val y2 get() = y + d
+    val z2 get() = z + h
+
+    fun overlaps(o: Box3, eps: Float = 1f): Boolean =
+        x < o.x2 - eps && o.x < x2 - eps && y < o.y2 - eps && o.y < y2 - eps && z < o.z2 - eps && o.z < z2 - eps
+}
+
+@Serializable
+data class RoomDesign(
+    val width: Float = 3600f,
+    val depth: Float = 3000f,
+    val height: Float = 2900f,
+    val items: List<DesignItem> = emptyList(),
+) {
+    fun wallLength(w: Wall): Float = if (w.alongX) width else depth
+
+    fun box(i: DesignItem): Box3 = when (i.wall) {
+        Wall.BACK -> Box3(i.offset, 0f, i.elevation, i.length, i.depth, i.height)
+        Wall.FRONT -> Box3(i.offset, depth - i.depth, i.elevation, i.length, i.depth, i.height)
+        Wall.LEFT -> Box3(0f, i.offset, i.elevation, i.depth, i.length, i.height)
+        Wall.RIGHT -> Box3(width - i.depth, i.offset, i.elevation, i.depth, i.length, i.height)
+    }
+
+    fun toJson(): String = json.encodeToString(serializer(), this)
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        fun fromJson(s: String?): RoomDesign? =
+            if (s.isNullOrBlank()) null else runCatching { json.decodeFromString(serializer(), s) }.getOrNull()
+    }
+}
+
+/**
+ * One design change, produced either by the offline phrase parser or by the AI assistant (same JSON shape).
+ * action: add | update | move | remove | clear | room
+ */
+@Serializable
+data class DesignCommand(
+    val action: String,
+    val item: String? = null,
+    val wall: String? = null,
+    val position: String? = null,
+    val fullWall: Boolean? = null,
+    val toCeiling: Boolean? = null,
+    val lengthMm: Float? = null,
+    val heightMm: Float? = null,
+    val depthMm: Float? = null,
+    val bedSize: String? = null,
+    val finish: String? = null,
+    val roomWidthMm: Float? = null,
+    val roomDepthMm: Float? = null,
+    val roomHeightMm: Float? = null,
+)
+
+fun formatLen(mm: Float, feet: Boolean): String {
+    if (!feet) return "${mm.roundToInt()} mm"
+    val totalIn = (mm / 25.4f).roundToInt()
+    val ft = totalIn / 12
+    val inch = totalIn % 12
+    return if (inch == 0) "$ft'" else "$ft'$inch\""
+}
+
+fun parseKind(s: String?): FurnitureKind? {
+    val k = s?.lowercase()?.replace('_', ' ')?.trim() ?: return null
+    return when {
+        k.contains("loft") -> FurnitureKind.LOFT
+        k.contains("wardrobe") || k.contains("almirah") || k.contains("cupboard") || k.contains("closet") -> FurnitureKind.WARDROBE
+        k.contains("side table") || k.contains("bedside") || k.contains("night") -> FurnitureKind.SIDE_TABLE
+        k.contains("dress") || k.contains("vanity") || k.contains("mirror") -> FurnitureKind.DRESSER
+        k.contains("bed") || k.contains("cot") -> FurnitureKind.BED
+        else -> null
+    }
+}
+
+fun parseWall(s: String?): Wall? = when (s?.lowercase()?.trim()) {
+    null, "" -> null
+    "back", "rear", "far", "back wall" -> Wall.BACK
+    "front", "entrance", "door", "front wall" -> Wall.FRONT
+    "left", "left wall" -> Wall.LEFT
+    "right", "right wall" -> Wall.RIGHT
+    else -> null
+}
+
+fun parseFinish(s: String?): Finish? {
+    val f = s?.lowercase()?.trim() ?: return null
+    return when {
+        f.contains("oak") || f.contains("natural") || f.contains("light wood") -> Finish.OAK
+        f.contains("walnut") || f.contains("dark wood") || f.contains("brown") -> Finish.WALNUT
+        f.contains("teak") -> Finish.TEAK
+        f.contains("white") || f.contains("ivory") -> Finish.WHITE
+        f.contains("grey") || f.contains("gray") -> Finish.GREY
+        f.contains("beige") || f.contains("cream") -> Finish.BEIGE
+        f.contains("black") -> Finish.BLACK
+        f.contains("blue") || f.contains("navy") -> Finish.BLUE
+        f.contains("green") || f.contains("sage") -> Finish.GREEN
+        f.contains("pink") || f.contains("blush") -> Finish.PINK
+        else -> null
+    }
+}
+
+/** Bed width x length in mm (Indian standard sizes). */
+fun bedSize(s: String?): Pair<Float, Float>? = when (s?.lowercase()?.trim()) {
+    "single" -> 915f to 1905f
+    "double" -> 1370f to 1905f
+    "queen" -> 1525f to 2030f
+    "king" -> 1830f to 2030f
+    else -> null
+}
+
+/** Pre-fills the room from the walls measured in this room's sketches (largest measured shape per sketch). */
+fun roomFromMeasurements(drawings: List<com.vk.interiornotes.sketch.Drawing>): RoomDesign {
+    val walls = drawings.mapNotNull { d ->
+        d.elements.filterIsInstance<com.vk.interiornotes.sketch.ShapeEl>()
+            .filter { it.closed && it.points.size == 4 }
+            .mapNotNull { s ->
+                val w = (s.edgeSizes[0] ?: s.edgeSizes[2])?.toMillimetres() ?: return@mapNotNull null
+                val h = (s.edgeSizes[1] ?: s.edgeSizes[3])?.toMillimetres()
+                Triple(s, w.toFloat(), h?.toFloat())
+            }
+            .maxByOrNull { it.second * (it.third ?: 1f) }
+    }
+    val base = RoomDesign()
+    if (walls.isEmpty()) return base
+    val width = walls[0].second.coerceIn(1500f, 12000f)
+    val depth = walls.getOrNull(1)?.second?.coerceIn(1500f, 12000f) ?: base.depth
+    val height = walls.mapNotNull { it.third }.maxOrNull()?.coerceIn(2200f, 5000f) ?: base.height
+    return base.copy(width = width, depth = depth, height = height)
+}

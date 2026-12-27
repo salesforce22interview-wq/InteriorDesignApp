@@ -1,0 +1,160 @@
+package com.vk.interiornotes.ui.design
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.vk.interiornotes.AppContainer
+import com.vk.interiornotes.data.AreaEntity
+import com.vk.interiornotes.design.DesignAssistant
+import com.vk.interiornotes.design.DesignCommand
+import com.vk.interiornotes.design.DesignItem
+import com.vk.interiornotes.design.DesignPlanner
+import com.vk.interiornotes.design.FurnitureKind
+import com.vk.interiornotes.design.RoomDesign
+import com.vk.interiornotes.design.roomFromMeasurements
+import com.vk.interiornotes.sketch.Drawing
+import com.vk.interiornotes.sketch.LengthUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class DesignViewModel(private val areaId: Long, private val container: AppContainer) : ViewModel() {
+
+    data class LogEntry(val text: String, val fromUser: Boolean, val ai: Boolean = false)
+
+    private val repo = container.repository
+    private val assistant = DesignAssistant(container.prefs)
+
+    var area by mutableStateOf<AreaEntity?>(null)
+        private set
+    var design by mutableStateOf<RoomDesign?>(null)
+        private set
+    var selectedId by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+        private set
+    var exporting by mutableStateOf(false)
+        private set
+    val log = mutableStateListOf<LogEntry>()
+    private val undoStack = ArrayDeque<RoomDesign>()
+    var canUndo by mutableStateOf(false)
+        private set
+
+    val feet: Boolean = container.prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
+    val aiEnabled: Boolean get() = container.prefs.aiKey.isNotBlank()
+
+    val selected: DesignItem? get() = design?.items?.firstOrNull { it.id == selectedId }
+
+    init {
+        viewModelScope.launch {
+            val a = repo.getArea(areaId) ?: return@launch
+            area = a
+            design = RoomDesign.fromJson(a.design) ?: withContext(Dispatchers.Default) {
+                roomFromMeasurements(repo.listRequirements(areaId).filterNot { it.isReference }.map { Drawing.fromJson(it.drawingJson) })
+            }
+        }
+    }
+
+    private fun pushUndo() {
+        design?.let { undoStack.addLast(it); if (undoStack.size > 50) undoStack.removeFirst() }
+        canUndo = undoStack.isNotEmpty()
+    }
+
+    fun undo() {
+        val prev = undoStack.removeLastOrNull() ?: return
+        canUndo = undoStack.isNotEmpty()
+        design = prev
+        if (selected == null) selectedId = null
+        save()
+    }
+
+    private fun save() {
+        val d = design ?: return
+        container.appScope.launch {
+            val a = repo.getArea(areaId) ?: return@launch
+            repo.updateArea(a.copy(design = d.toJson()))
+        }
+    }
+
+    fun submit(text: String) {
+        val d = design ?: return
+        if (text.isBlank() || busy) return
+        log += LogEntry(text.trim(), fromUser = true)
+        busy = true
+        viewModelScope.launch {
+            val reply = assistant.interpret(text.trim(), d, feet, selectedId)
+            busy = false
+            if (reply.design != d) {
+                pushUndo()
+                design = reply.design
+                if (selected == null) selectedId = null
+                save()
+            }
+            val summary = buildList {
+                reply.note?.let { add(it) }
+                addAll(reply.messages)
+            }.joinToString("\n").ifBlank { "No changes" }
+            log += LogEntry(summary, fromUser = false, ai = reply.usedAi)
+            while (log.size > 30) log.removeAt(0)
+        }
+    }
+
+    fun apply(command: DesignCommand) {
+        val d = design ?: return
+        val result = DesignPlanner.apply(d, listOf(command), feet, selectedId)
+        if (result.design == d) return
+        pushUndo()
+        design = result.design
+        if (command.action == "add") selectedId = result.design.items.lastOrNull()?.id
+        result.messages.lastOrNull()?.let { log += LogEntry(it, fromUser = false) }
+        save()
+    }
+
+    fun add(kind: FurnitureKind) = apply(DesignCommand(action = "add", item = kind.name.lowercase()))
+
+    fun deleteSelected() {
+        val d = design ?: return
+        val id = selectedId ?: return
+        pushUndo()
+        design = d.copy(items = d.items.filterNot { it.id == id })
+        selectedId = null
+        save()
+    }
+
+    // Plan-view dragging: one undo step per drag.
+    private var dragStart: RoomDesign? = null
+
+    fun beginDrag() { dragStart = design }
+
+    fun dragTo(id: String, offset: Float) {
+        val d = design ?: return
+        design = DesignPlanner.slide(d, id, offset)
+    }
+
+    fun endDrag() {
+        val start = dragStart ?: return
+        dragStart = null
+        if (start != design) {
+            undoStack.addLast(start); canUndo = true
+            save()
+        }
+    }
+
+    fun share() {
+        if (exporting) return
+        exporting = true
+        container.appScope.launch {
+            try {
+                val d = design ?: return@launch
+                val a = repo.getArea(areaId) ?: return@launch
+                repo.updateArea(a.copy(design = d.toJson()))
+                val file = withContext(Dispatchers.IO) { container.pdf.exportDesignImage(areaId) }
+                if (file != null) container.pdf.share(file)
+            } finally {
+                exporting = false
+            }
+        }
+    }
+}

@@ -1,0 +1,422 @@
+package com.vk.interiornotes.design
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PointF
+import android.graphics.RectF
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Draws a [RoomDesign] as a shaded, to-scale 3D view or a dimensioned top (plan) view on an android Canvas. */
+class DesignRenderer(private val density: Float) {
+
+    private fun dp(v: Float) = v * density
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#212529") }
+    private val accent = Color.parseColor("#E8590C")
+    private val wallColor = Color.parseColor("#EFE9E1")
+    private val floorColor = Color.parseColor("#D8C7AE")
+    private val edgeColor = Color.parseColor("#5C4B3B")
+
+    enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER }
+
+    private class Part(val box: Box3, val color: Int, val item: DesignItem, val detail: Detail = Detail.NONE)
+
+    // ---------------------------------------------------------------- 3D
+
+    private class View3D(d: RoomDesign, yawDeg: Float, pitchDeg: Float, val bounds: RectF, pad: Float) {
+        val cx = d.width / 2
+        val cy = d.depth / 2
+        val sinY = sin(Math.toRadians(yawDeg.toDouble())).toFloat()
+        val cosY = cos(Math.toRadians(yawDeg.toDouble())).toFloat()
+        val sinP = sin(Math.toRadians(pitchDeg.toDouble())).toFloat()
+        val cosP = cos(Math.toRadians(pitchDeg.toDouble())).toFloat()
+        var scale = 1f
+        var ox = 0f
+        var oy = 0f
+
+        init {
+            var minU = Float.MAX_VALUE; var maxU = -Float.MAX_VALUE; var minV = Float.MAX_VALUE; var maxV = -Float.MAX_VALUE
+            for (x in floatArrayOf(0f, d.width)) for (y in floatArrayOf(0f, d.depth)) for (z in floatArrayOf(0f, d.height)) {
+                val u = u(x, y); val v = v(x, y, z)
+                minU = min(minU, u); maxU = max(maxU, u); minV = min(minV, v); maxV = max(maxV, v)
+            }
+            scale = min((bounds.width() - 2 * pad) / (maxU - minU), (bounds.height() - 2 * pad) / (maxV - minV))
+            ox = bounds.centerX() - (minU + maxU) / 2 * scale
+            oy = bounds.centerY() - (minV + maxV) / 2 * scale
+        }
+
+        private fun u(x: Float, y: Float) = (x - cx) * cosY - (y - cy) * sinY
+        private fun v(x: Float, y: Float, z: Float) = ((x - cx) * sinY + (y - cy) * cosY) * sinP - z * cosP
+        fun depth(x: Float, y: Float, z: Float) = ((x - cx) * sinY + (y - cy) * cosY) * cosP + z * sinP
+        fun pt(x: Float, y: Float, z: Float) = PointF(ox + u(x, y) * scale, oy + v(x, y, z) * scale)
+        fun visible(nx: Float, ny: Float, nz: Float) = (nx * sinY + ny * cosY) * cosP + nz * sinP > 1e-4f
+
+        /** World direction in which depth grows (towards the viewer). */
+        val g = floatArrayOf(sinY * cosP, cosY * cosP, sinP)
+    }
+
+    fun draw3D(canvas: Canvas, d: RoomDesign, bounds: RectF, yawDeg: Float, pitchDeg: Float, selectedId: String?, feet: Boolean) {
+        val v = View3D(d, yawDeg, pitchDeg, bounds, dp(24f))
+        canvas.save()
+        canvas.clipRect(bounds)
+
+        // Floor with 600 mm tiles.
+        val floor = poly(v, listOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(d.width, 0f, 0f), floatArrayOf(d.width, d.depth, 0f), floatArrayOf(0f, d.depth, 0f)))
+        fill.color = floorColor
+        canvas.drawPath(floor, fill)
+        stroke.color = Color.argb(50, 92, 75, 59); stroke.strokeWidth = dp(0.7f); stroke.pathEffect = null
+        var t = 600f
+        while (t < d.width) { line(canvas, v.pt(t, 0f, 0f), v.pt(t, d.depth, 0f)); t += 600f }
+        t = 600f
+        while (t < d.depth) { line(canvas, v.pt(0f, t, 0f), v.pt(d.width, t, 0f)); t += 600f }
+
+        // Far walls only (their inner face looks at the camera), so the room reads like a cut-away.
+        val walls = listOf(
+            Triple(floatArrayOf(0f, 1f, 0f), listOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(d.width, 0f, 0f), floatArrayOf(d.width, 0f, d.height), floatArrayOf(0f, 0f, d.height)), Wall.BACK),
+            Triple(floatArrayOf(0f, -1f, 0f), listOf(floatArrayOf(0f, d.depth, 0f), floatArrayOf(d.width, d.depth, 0f), floatArrayOf(d.width, d.depth, d.height), floatArrayOf(0f, d.depth, d.height)), Wall.FRONT),
+            Triple(floatArrayOf(1f, 0f, 0f), listOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, d.depth, 0f), floatArrayOf(0f, d.depth, d.height), floatArrayOf(0f, 0f, d.height)), Wall.LEFT),
+            Triple(floatArrayOf(-1f, 0f, 0f), listOf(floatArrayOf(d.width, 0f, 0f), floatArrayOf(d.width, d.depth, 0f), floatArrayOf(d.width, d.depth, d.height), floatArrayOf(d.width, 0f, d.height)), Wall.RIGHT),
+        )
+        val wallLabels = mutableListOf<Pair<String, PointF>>()
+        for ((n, corners, wall) in walls) {
+            if (!v.visible(n[0], n[1], n[2])) continue
+            fill.color = shade(wallColor, n)
+            canvas.drawPath(poly(v, corners), fill)
+            stroke.color = Color.argb(120, 92, 75, 59); stroke.strokeWidth = dp(1f)
+            canvas.drawPath(poly(v, corners), stroke)
+            val mid = corners.fold(floatArrayOf(0f, 0f, 0f)) { a, c -> floatArrayOf(a[0] + c[0] / 4, a[1] + c[1] / 4, a[2] + c[2] / 4) }
+            wallLabels += "${wall.label} ${formatLen(d.wallLength(wall), feet)}" to v.pt(mid[0], mid[1], d.height * 0.92f)
+        }
+        stroke.color = edgeColor; stroke.strokeWidth = dp(1.4f)
+        canvas.drawPath(floor, stroke)
+
+        val parts = parts(d)
+        for (p in orderParts(parts, v)) drawPart(canvas, v, p, p.item.id == selectedId)
+
+        val placed = mutableListOf<RectF>()
+        for ((label, at) in wallLabels) placeLabel(canvas, label, at.x, at.y, Color.parseColor("#6C757D"), placed, small = true)
+        for (item in d.items) {
+            val b = d.box(item)
+            val at = v.pt(b.x + b.w / 2, b.y + b.d / 2, b.z2)
+            val size = if (item.kind == FurnitureKind.BED) "${formatLen(item.length, feet)} × ${formatLen(item.depth, feet)}"
+            else "${formatLen(item.length, feet)} × ${formatLen(item.height, feet)}"
+            placeLabel(canvas, "${item.kind.label} $size", at.x, at.y - dp(10f),
+                if (item.id == selectedId) accent else Color.parseColor("#343A40"), placed, small = true)
+        }
+        canvas.restore()
+    }
+
+    private fun line(c: Canvas, a: PointF, b: PointF) = c.drawLine(a.x, a.y, b.x, b.y, stroke)
+
+    private fun poly(v: View3D, pts: List<FloatArray>): Path = Path().apply {
+        pts.forEachIndexed { i, p ->
+            val s = v.pt(p[0], p[1], p[2])
+            if (i == 0) moveTo(s.x, s.y) else lineTo(s.x, s.y)
+        }
+        close()
+    }
+
+    private val light = floatArrayOf(-0.35f, 0.55f, 0.76f).let { l ->
+        val n = sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]); floatArrayOf(l[0] / n, l[1] / n, l[2] / n)
+    }
+
+    private fun shade(color: Int, n: FloatArray): Int {
+        val f = 0.66f + 0.34f * max(0f, n[0] * light[0] + n[1] * light[1] + n[2] * light[2])
+        return Color.rgb(
+            (Color.red(color) * f).roundToInt().coerceIn(0, 255),
+            (Color.green(color) * f).roundToInt().coerceIn(0, 255),
+            (Color.blue(color) * f).roundToInt().coerceIn(0, 255),
+        )
+    }
+
+    private fun parts(d: RoomDesign): List<Part> = d.items.flatMap { i ->
+        val color = Color.parseColor(i.finish.colorHex)
+        fun local(s0: Float, t0: Float, z0: Float, ls: Float, lt: Float, h: Float): Box3 = when (i.wall) {
+            Wall.BACK -> Box3(i.offset + s0, t0, z0, ls, lt, h)
+            Wall.FRONT -> Box3(i.offset + s0, d.depth - t0 - lt, z0, ls, lt, h)
+            Wall.LEFT -> Box3(t0, i.offset + s0, z0, lt, ls, h)
+            Wall.RIGHT -> Box3(d.width - t0 - lt, i.offset + s0, z0, lt, ls, h)
+        }
+        when (i.kind) {
+            FurnitureKind.WARDROBE -> listOf(Part(d.box(i), color, i, Detail.SHUTTERS))
+            FurnitureKind.LOFT -> listOf(Part(d.box(i), color, i, Detail.LOFT_SHUTTERS))
+            FurnitureKind.SIDE_TABLE -> listOf(Part(d.box(i), color, i, Detail.ONE_DRAWER))
+            FurnitureKind.DRESSER -> buildList {
+                add(Part(d.box(i), color, i, Detail.DRAWERS))
+                val mw = min(700f, i.length * 0.75f)
+                val mz = i.height + 150f
+                if (mz + 300f < d.height) add(Part(local((i.length - mw) / 2, 0f, mz, mw, 25f, min(850f, d.height - mz - 100f)), Color.parseColor("#CFE3EA"), i))
+            }
+            FurnitureKind.BED -> buildList {
+                val head = 80f
+                add(Part(local(0f, 0f, 0f, i.length, head, min(1050f, d.height)), color, i))
+                val baseH = min(300f, i.height)
+                add(Part(local(0f, head, 0f, i.length, i.depth - head, baseH), color, i))
+                val mattressH = max(60f, i.height - baseH)
+                add(Part(local(30f, head + 20f, baseH, i.length - 60f, i.depth - head - 50f, mattressH), Color.parseColor("#F2EEE6"), i))
+                val n = if (i.length > 1200f) 2 else 1
+                val gap = 60f
+                val pw = (i.length - gap * (n + 1)) / n
+                for (k in 0 until n) {
+                    add(Part(local(gap + k * (pw + gap), head + 50f, baseH + mattressH, pw, 380f, 110f), Color.WHITE, i))
+                }
+            }
+        }
+    }
+
+    /** Painter's order: a part is drawn before any part it is behind (separated on an axis, away from the viewer). */
+    private fun orderParts(parts: List<Part>, v: View3D): List<Part> {
+        val n = parts.size
+        val rects = parts.map { p ->
+            val b = p.box
+            val pts = listOf(
+                v.pt(b.x, b.y, b.z), v.pt(b.x2, b.y, b.z), v.pt(b.x, b.y2, b.z), v.pt(b.x2, b.y2, b.z),
+                v.pt(b.x, b.y, b.z2), v.pt(b.x2, b.y, b.z2), v.pt(b.x, b.y2, b.z2), v.pt(b.x2, b.y2, b.z2),
+            )
+            RectF(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+        }
+        fun behind(a: Box3, b: Box3): Boolean? {
+            val eps = 0.5f
+            val axes = listOf(
+                Triple(a.x, a.x2, b.x to b.x2), Triple(a.y, a.y2, b.y to b.y2), Triple(a.z, a.z2, b.z to b.z2),
+            )
+            axes.forEachIndexed { k, (aMin, aMax, bRange) ->
+                val (bMin, bMax) = bRange
+                if (aMax <= bMin + eps && v.g[k] > 1e-4f) return true
+                if (aMax <= bMin + eps && v.g[k] < -1e-4f) return false
+                if (bMax <= aMin + eps && v.g[k] < -1e-4f) return true
+                if (bMax <= aMin + eps && v.g[k] > 1e-4f) return false
+            }
+            return null
+        }
+        val after = Array(n) { mutableListOf<Int>() }
+        val inDeg = IntArray(n)
+        for (i in 0 until n) for (j in i + 1 until n) {
+            if (!RectF.intersects(rects[i], rects[j])) continue
+            when (behind(parts[i].box, parts[j].box)) {
+                true -> { after[i] += j; inDeg[j]++ }
+                false -> { after[j] += i; inDeg[i]++ }
+                null -> Unit
+            }
+        }
+        fun centerDepth(p: Part) = v.depth(p.box.x + p.box.w / 2, p.box.y + p.box.d / 2, p.box.z + p.box.h / 2)
+        val result = mutableListOf<Part>()
+        val done = BooleanArray(n)
+        while (result.size < n) {
+            val ready = (0 until n).filter { !done[it] && inDeg[it] == 0 }
+            val next = ready.minByOrNull { centerDepth(parts[it]) }
+                ?: (0 until n).filter { !done[it] }.minBy { centerDepth(parts[it]) }
+            done[next] = true
+            result += parts[next]
+            for (j in after[next]) inDeg[j]--
+        }
+        return result
+    }
+
+    private fun drawPart(canvas: Canvas, v: View3D, p: Part, selected: Boolean) {
+        val b = p.box
+        val faces = listOf(
+            floatArrayOf(0f, 0f, 1f) to listOf(floatArrayOf(b.x, b.y, b.z2), floatArrayOf(b.x2, b.y, b.z2), floatArrayOf(b.x2, b.y2, b.z2), floatArrayOf(b.x, b.y2, b.z2)),
+            floatArrayOf(0f, -1f, 0f) to listOf(floatArrayOf(b.x, b.y, b.z), floatArrayOf(b.x2, b.y, b.z), floatArrayOf(b.x2, b.y, b.z2), floatArrayOf(b.x, b.y, b.z2)),
+            floatArrayOf(0f, 1f, 0f) to listOf(floatArrayOf(b.x, b.y2, b.z), floatArrayOf(b.x2, b.y2, b.z), floatArrayOf(b.x2, b.y2, b.z2), floatArrayOf(b.x, b.y2, b.z2)),
+            floatArrayOf(-1f, 0f, 0f) to listOf(floatArrayOf(b.x, b.y, b.z), floatArrayOf(b.x, b.y2, b.z), floatArrayOf(b.x, b.y2, b.z2), floatArrayOf(b.x, b.y, b.z2)),
+            floatArrayOf(1f, 0f, 0f) to listOf(floatArrayOf(b.x2, b.y, b.z), floatArrayOf(b.x2, b.y2, b.z), floatArrayOf(b.x2, b.y2, b.z2), floatArrayOf(b.x2, b.y, b.z2)),
+            floatArrayOf(0f, 0f, -1f) to listOf(floatArrayOf(b.x, b.y, b.z), floatArrayOf(b.x2, b.y, b.z), floatArrayOf(b.x2, b.y2, b.z), floatArrayOf(b.x, b.y2, b.z)),
+        )
+        for ((n, corners) in faces) {
+            if (!v.visible(n[0], n[1], n[2])) continue
+            val path = poly(v, corners)
+            fill.color = shade(p.color, n)
+            canvas.drawPath(path, fill)
+            stroke.pathEffect = null
+            stroke.color = if (selected) accent else Color.argb(170, 40, 30, 20)
+            stroke.strokeWidth = if (selected) dp(2.2f) else dp(0.9f)
+            canvas.drawPath(path, stroke)
+        }
+        if (p.detail != Detail.NONE) drawFrontDetail(canvas, v, p)
+    }
+
+    /** Shutter / drawer lines on the face that looks into the room. */
+    private fun drawFrontDetail(canvas: Canvas, v: View3D, p: Part) {
+        val b = p.box
+        val n = when (p.item.wall) {
+            Wall.BACK -> floatArrayOf(0f, 1f, 0f)
+            Wall.FRONT -> floatArrayOf(0f, -1f, 0f)
+            Wall.LEFT -> floatArrayOf(1f, 0f, 0f)
+            Wall.RIGHT -> floatArrayOf(-1f, 0f, 0f)
+        }
+        if (!v.visible(n[0], n[1], n[2])) return
+        fun at(s: Float, zz: Float): PointF {
+            val z = b.z + zz * b.h
+            return when (p.item.wall) {
+                Wall.BACK -> v.pt(b.x + s * b.w, b.y2, z)
+                Wall.FRONT -> v.pt(b.x + s * b.w, b.y, z)
+                Wall.LEFT -> v.pt(b.x2, b.y + s * b.d, z)
+                Wall.RIGHT -> v.pt(b.x, b.y + s * b.d, z)
+            }
+        }
+        val len = if (p.item.wall.alongX) b.w else b.d
+        stroke.color = Color.argb(150, 40, 30, 20); stroke.strokeWidth = dp(0.8f); stroke.pathEffect = null
+        val handle = Paint(stroke).apply { strokeWidth = dp(1.6f); color = Color.argb(200, 60, 60, 60) }
+        when (p.detail) {
+            Detail.SHUTTERS, Detail.LOFT_SHUTTERS -> {
+                val count = max(1, (len / 500f).roundToInt())
+                for (k in 1 until count) { val s = k.toFloat() / count; line(canvas, at(s, 0.02f), at(s, 0.98f)) }
+                for (k in 0 until count) {
+                    val s = (k + if (k % 2 == 0) 0.88f else 0.12f) / count
+                    val (z1, z2) = if (p.detail == Detail.SHUTTERS) 0.44f to 0.56f else 0.12f to 0.3f
+                    val a = at(s, z1); val c = at(s, z2)
+                    canvas.drawLine(a.x, a.y, c.x, c.y, handle)
+                }
+            }
+            Detail.DRAWERS, Detail.ONE_DRAWER -> {
+                val rows = if (p.detail == Detail.DRAWERS) 3 else 1
+                val top = if (p.detail == Detail.DRAWERS) 0.95f else 0.75f
+                for (k in 1..rows) {
+                    val zz = top - (top / rows) * k + 0.02f
+                    line(canvas, at(0.03f, zz), at(0.97f, zz))
+                    val mid = zz + (top / rows) / 2
+                    val a = at(0.42f, mid); val c = at(0.58f, mid)
+                    canvas.drawLine(a.x, a.y, c.x, c.y, handle)
+                }
+            }
+            Detail.NONE -> Unit
+        }
+    }
+
+    // ---------------------------------------------------------------- Plan
+
+    class PlanView(d: RoomDesign, val bounds: RectF, pad: Float) {
+        val scale = min((bounds.width() - 2 * pad) / d.width, (bounds.height() - 2 * pad) / d.depth)
+        val ox = bounds.centerX() - d.width * scale / 2
+        val oy = bounds.centerY() - d.depth * scale / 2
+        fun sx(x: Float) = ox + x * scale
+        fun sy(y: Float) = oy + y * scale
+        fun wx(px: Float) = (px - ox) / scale
+        fun wy(py: Float) = (py - oy) / scale
+    }
+
+    fun planView(d: RoomDesign, bounds: RectF) = PlanView(d, bounds, dp(40f))
+
+    /** Item under a plan-view touch; floor items win over lofts above them. */
+    fun hitPlan(d: RoomDesign, bounds: RectF, px: Float, py: Float): DesignItem? {
+        val v = planView(d, bounds)
+        val x = v.wx(px); val y = v.wy(py)
+        val tol = dp(8f) / v.scale
+        return d.items.filter {
+            val b = d.box(it)
+            x >= b.x - tol && x <= b.x2 + tol && y >= b.y - tol && y <= b.y2 + tol
+        }.sortedWith(compareBy({ it.kind == FurnitureKind.LOFT }, { it.length * it.depth })).firstOrNull()
+    }
+
+    fun drawPlan(canvas: Canvas, d: RoomDesign, bounds: RectF, selectedId: String?, feet: Boolean) {
+        val v = planView(d, bounds)
+        canvas.save()
+        canvas.clipRect(bounds)
+        val room = RectF(v.sx(0f), v.sy(0f), v.sx(d.width), v.sy(d.depth))
+        fill.color = Color.parseColor("#F4EEE6")
+        canvas.drawRect(room, fill)
+        stroke.pathEffect = null; stroke.color = Color.parseColor("#495057"); stroke.strokeWidth = dp(5f)
+        canvas.drawRect(room, stroke)
+
+        val placed = mutableListOf<RectF>()
+        // Room dimensions outside the walls.
+        placeLabel(canvas, "${Wall.BACK.label} ${formatLen(d.width, feet)}", room.centerX(), room.top - dp(16f), Color.parseColor("#495057"), placed, small = true)
+        placeLabel(canvas, Wall.FRONT.label, room.centerX(), room.bottom + dp(16f), Color.parseColor("#868E96"), placed, small = true)
+        canvas.save(); canvas.rotate(-90f, room.left - dp(16f), room.centerY())
+        placeLabel(canvas, "${Wall.LEFT.label} ${formatLen(d.depth, feet)}", room.left - dp(16f), room.centerY(), Color.parseColor("#495057"), mutableListOf(), small = true)
+        canvas.restore()
+        canvas.save(); canvas.rotate(90f, room.right + dp(16f), room.centerY())
+        placeLabel(canvas, Wall.RIGHT.label, room.right + dp(16f), room.centerY(), Color.parseColor("#868E96"), mutableListOf(), small = true)
+        canvas.restore()
+
+        val ordered = d.items.sortedBy { if (it.kind == FurnitureKind.LOFT) 1 else 0 }
+        for (i in ordered) {
+            val b = d.box(i)
+            val r = RectF(v.sx(b.x), v.sy(b.y), v.sx(b.x2), v.sy(b.y2))
+            val c = Color.parseColor(i.finish.colorHex)
+            val selected = i.id == selectedId
+            if (i.kind == FurnitureKind.LOFT) {
+                fill.color = Color.argb(40, Color.red(c), Color.green(c), Color.blue(c))
+                canvas.drawRect(r, fill)
+                stroke.pathEffect = DashPathEffect(floatArrayOf(dp(6f), dp(4f)), 0f)
+            } else {
+                fill.color = Color.argb(225, Color.red(c), Color.green(c), Color.blue(c))
+                canvas.drawRect(r, fill)
+                stroke.pathEffect = null
+            }
+            stroke.color = if (selected) accent else Color.argb(200, 40, 30, 20)
+            stroke.strokeWidth = if (selected) dp(3f) else dp(1.2f)
+            canvas.drawRect(r, stroke)
+            stroke.pathEffect = null
+            if (i.kind == FurnitureKind.BED) drawBedPlanDetail(canvas, i, r)
+        }
+        for (i in ordered) {
+            val b = d.box(i)
+            val r = RectF(v.sx(b.x), v.sy(b.y), v.sx(b.x2), v.sy(b.y2))
+            val size = if (i.kind == FurnitureKind.BED) "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}"
+            else "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}, ${formatLen(i.height, feet)} H"
+            val y = if (i.kind == FurnitureKind.LOFT) r.bottom - dp(10f) else r.centerY()
+            placeLabel(canvas, "${i.kind.label}  $size", r.centerX(), y, if (i.id == selectedId) accent else Color.parseColor("#212529"), placed, small = true)
+        }
+        canvas.restore()
+    }
+
+    private fun drawBedPlanDetail(canvas: Canvas, i: DesignItem, r: RectF) {
+        val pillowColor = Color.WHITE
+        fill.color = pillowColor
+        stroke.color = Color.argb(120, 40, 30, 20); stroke.strokeWidth = dp(0.8f)
+        val n = if (i.length > 1200f) 2 else 1
+        val alongX = i.wall.alongX
+        val along = if (alongX) r.width() else r.height()
+        val across = if (alongX) r.height() else r.width()
+        val gap = along * 0.05f
+        val pw = (along - gap * (n + 1)) / n
+        val pd = across * 0.17f
+        for (k in 0 until n) {
+            val s0 = gap + k * (pw + gap)
+            val t0 = across * 0.06f
+            val pr = when (i.wall) {
+                Wall.BACK -> RectF(r.left + s0, r.top + t0, r.left + s0 + pw, r.top + t0 + pd)
+                Wall.FRONT -> RectF(r.left + s0, r.bottom - t0 - pd, r.left + s0 + pw, r.bottom - t0)
+                Wall.LEFT -> RectF(r.left + t0, r.top + s0, r.left + t0 + pd, r.top + s0 + pw)
+                Wall.RIGHT -> RectF(r.right - t0 - pd, r.top + s0, r.right - t0, r.top + s0 + pw)
+            }
+            canvas.drawRoundRect(pr, dp(4f), dp(4f), fill)
+            canvas.drawRoundRect(pr, dp(4f), dp(4f), stroke)
+        }
+    }
+
+    // ---------------------------------------------------------------- Labels
+
+    private fun placeLabel(canvas: Canvas, label: String, x: Float, y: Float, color: Int, placed: MutableList<RectF>, small: Boolean) {
+        text.textSize = if (small) dp(11f) else dp(13f)
+        val w = text.measureText(label)
+        val fm = text.fontMetrics
+        val h = fm.descent - fm.ascent
+        val pad = dp(4f)
+        var box = RectF(x - w / 2 - pad, y - h / 2 - pad / 2, x + w / 2 + pad, y + h / 2 + pad / 2)
+        val step = box.height() + dp(2f)
+        for (k in listOf(0, 1, -1, 2, -2, 3, -3)) {
+            val c = RectF(box).apply { offset(0f, k * step) }
+            if (placed.none { RectF.intersects(it, c) }) { box = c; break }
+        }
+        placed += box
+        fill.color = Color.argb(235, 255, 255, 255)
+        canvas.drawRoundRect(box, dp(4f), dp(4f), fill)
+        stroke.pathEffect = null; stroke.color = color; stroke.strokeWidth = dp(1f)
+        canvas.drawRoundRect(box, dp(4f), dp(4f), stroke)
+        text.color = color
+        canvas.drawText(label, box.left + pad, box.top + pad / 2 - fm.ascent, text)
+    }
+}

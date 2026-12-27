@@ -1,0 +1,442 @@
+package com.vk.interiornotes.ui.design
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.RectF
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.vk.interiornotes.appContainer
+import com.vk.interiornotes.design.DesignCommand
+import com.vk.interiornotes.design.DesignPhraseParser
+import com.vk.interiornotes.design.DesignRenderer
+import com.vk.interiornotes.design.Finish
+import com.vk.interiornotes.design.FurnitureKind
+import com.vk.interiornotes.design.Wall
+import com.vk.interiornotes.design.formatLen
+import kotlin.math.roundToInt
+
+private val SUGGESTIONS = listOf(
+    "Wardrobe with center bed and full wall loft",
+    "Make the wardrobe 8 feet tall",
+    "Add side tables",
+    "Dresser on right wall",
+    "White finish for wardrobe",
+    "Move bed to left wall",
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DesignScreen(areaId: Long, onBack: () -> Unit) {
+    val container = appContainer()
+    val vm: DesignViewModel = viewModel(
+        key = "design-$areaId",
+        factory = viewModelFactory { initializer { DesignViewModel(areaId, container) } },
+    )
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val renderer = remember(density) { DesignRenderer(density) }
+    var plan by rememberSaveable { mutableStateOf(false) }
+    var yaw by remember { mutableFloatStateOf(-32f) }
+    var pitch by remember { mutableFloatStateOf(32f) }
+    var input by rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var roomDialog by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spoken.isNullOrBlank()) { vm.submit(spoken); input = "" }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text("3D design", maxLines = 1)
+                        Text(vm.area?.name ?: "", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    IconButton(onClick = vm::undo, enabled = vm.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                    IconButton(onClick = { roomDialog = true }) { Icon(Icons.Default.Straighten, "Room size") }
+                    if (vm.exporting) CircularProgressIndicator(Modifier.size(24.dp).padding(end = 4.dp))
+                    else IconButton(onClick = vm::share, enabled = vm.design?.items?.isNotEmpty() == true) { Icon(Icons.Default.Share, "Share") }
+                },
+            )
+        },
+    ) { padding ->
+        val design = vm.design
+        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(selected = !plan, onClick = { plan = false }, label = { Text("3D view") })
+                FilterChip(selected = plan, onClick = { plan = true }, label = { Text("Top view") })
+                Box(Modifier.weight(1f))
+                design?.let {
+                    Text("${formatLen(it.width, vm.feet)} × ${formatLen(it.depth, vm.feet)} × ${formatLen(it.height, vm.feet)}",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFFF8F6F2))) {
+                if (design != null) {
+                    var dragId by remember { mutableStateOf<String?>(null) }
+                    var dragStartOffset by remember { mutableFloatStateOf(0f) }
+                    var dragAccum by remember { mutableFloatStateOf(0f) }
+                    Canvas(
+                        Modifier.fillMaxSize()
+                            .pointerInput(plan) {
+                                detectTapGestures { pos ->
+                                    if (plan) {
+                                        val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                                        vm.selectedId = vm.design?.let { renderer.hitPlan(it, b, pos.x, pos.y)?.id }
+                                    }
+                                }
+                            }
+                            .pointerInput(plan) {
+                                detectDragGestures(
+                                    onDragStart = start@{ pos ->
+                                        if (plan) {
+                                            val d = vm.design ?: return@start
+                                            val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                                            val hit = renderer.hitPlan(d, b, pos.x, pos.y)
+                                            if (hit != null) {
+                                                vm.selectedId = hit.id
+                                                dragId = hit.id
+                                                dragStartOffset = hit.offset
+                                                dragAccum = 0f
+                                                vm.beginDrag()
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = { if (dragId != null) { dragId = null; vm.endDrag() } },
+                                    onDragCancel = { if (dragId != null) { dragId = null; vm.endDrag() } },
+                                    onDrag = drag@{ change, amount ->
+                                        change.consume()
+                                        val d = vm.design ?: return@drag
+                                        if (!plan) {
+                                            yaw += amount.x * 0.35f
+                                            pitch = (pitch - amount.y * 0.25f).coerceIn(8f, 88f)
+                                        } else {
+                                            val id = dragId ?: return@drag
+                                            val item = d.items.firstOrNull { it.id == id } ?: return@drag
+                                            val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                                            val scale = renderer.planView(d, b).scale
+                                            dragAccum += (if (item.wall.alongX) amount.x else amount.y) / scale
+                                            vm.dragTo(id, dragStartOffset + dragAccum)
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
+                        drawIntoCanvas { c ->
+                            val b = RectF(0f, 0f, size.width, size.height)
+                            if (plan) renderer.drawPlan(c.nativeCanvas, design, b, vm.selectedId, vm.feet)
+                            else renderer.draw3D(c.nativeCanvas, design, b, yaw, pitch, vm.selectedId, vm.feet)
+                        }
+                    }
+                    if (design.items.isEmpty()) {
+                        Text(
+                            "Say or type what you want, e.g. \"wardrobe with center bed and full wall loft\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                                .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(8.dp)).padding(10.dp),
+                        )
+                    }
+                    Text(
+                        if (plan) "Tap to select • drag along the wall to move" else "Drag to rotate",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    )
+                } else {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
+            }
+
+            // Furniture list + actions on the selected one.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    AssistChip(onClick = { addMenu = true }, label = { Text("Add") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) })
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        FurnitureKind.entries.forEach { k ->
+                            DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.add(k) })
+                        }
+                    }
+                }
+                design?.items?.forEach { item ->
+                    FilterChip(
+                        selected = item.id == vm.selectedId,
+                        onClick = { vm.selectedId = if (vm.selectedId == item.id) null else item.id },
+                        label = { Text(item.kind.label) },
+                    )
+                }
+            }
+            vm.selected?.let { sel ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        com.vk.interiornotes.design.DesignPlanner.describe(sel, vm.feet).replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
+                    IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
+                }
+            }
+
+            // Assistant conversation.
+            Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).navigationBarsPadding()) {
+                    if (vm.log.isEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SUGGESTIONS.forEach { s -> AssistChip(onClick = { vm.submit(s) }, label = { Text(s, style = MaterialTheme.typography.labelSmall) }) }
+                        }
+                    } else {
+                        val listState = rememberLazyListState()
+                        LaunchedEffect(vm.log.size) { listState.animateScrollToItem(maxOf(0, vm.log.size - 1)) }
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 110.dp), state = listState) {
+                            items(vm.log) { e ->
+                                Row(Modifier.padding(vertical = 2.dp)) {
+                                    if (!e.fromUser) Icon(
+                                        Icons.Default.AutoAwesome, null, Modifier.size(14.dp).padding(top = 2.dp),
+                                        tint = if (e.ai) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    )
+                                    Text(
+                                        e.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (e.fromUser) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (e.fromUser) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            input, { input = it },
+                            placeholder = { Text(if (vm.aiEnabled) "Describe changes (AI)…" else "e.g. wardrobe on left wall 7 ft") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { vm.submit(input); input = "" }),
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Describe the design…")
+                            }
+                            runCatching { speech.launch(intent) }.onFailure {
+                                Toast.makeText(context, "Voice input not available on this device", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Icon(Icons.Default.Mic, "Speak") }
+                        if (vm.busy) CircularProgressIndicator(Modifier.size(24.dp))
+                        else IconButton(onClick = { vm.submit(input); input = "" }, enabled = input.isNotBlank()) {
+                            Icon(Icons.AutoMirrored.Filled.Send, "Send")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editing) vm.selected?.let { sel ->
+        ItemDialog(sel, vm.feet, onDismiss = { editing = false }) { cmd ->
+            editing = false
+            vm.apply(cmd)
+        }
+    }
+    if (roomDialog) vm.design?.let { d ->
+        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, onDismiss = { roomDialog = false }) { w, dep, h ->
+            roomDialog = false
+            vm.apply(DesignCommand(action = "room", roomWidthMm = w, roomDepthMm = dep, roomHeightMm = h))
+        }
+    }
+}
+
+private fun toField(mm: Float, feet: Boolean): String =
+    if (feet) "%.2f".format(mm / 304.8f).trimEnd('0').trimEnd('.') else mm.roundToInt().toString()
+
+private fun fromField(s: String, feet: Boolean): Float? =
+    s.trim().replace(',', '.').toFloatOrNull()?.takeIf { it > 0 }?.let { DesignPhraseParser.toMm(it, if (feet) "ft" else "mm") }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ItemDialog(
+    item: com.vk.interiornotes.design.DesignItem,
+    feet: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (DesignCommand) -> Unit,
+) {
+    val l0 = remember { toField(item.length, feet) }
+    val d0 = remember { toField(item.depth, feet) }
+    val h0 = remember { toField(item.height, feet) }
+    var length by remember { mutableStateOf(l0) }
+    var depth by remember { mutableStateOf(d0) }
+    var height by remember { mutableStateOf(h0) }
+    var finish by remember { mutableStateOf(item.finish) }
+    var wall by remember { mutableStateOf(item.wall) }
+    val unit = if (feet) "ft" else "mm"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(item.kind.label) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(length, { length = it }, label = { Text(if (item.kind == FurnitureKind.BED) "Width ($unit)" else "Length ($unit)") },
+                        singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
+                    OutlinedTextField(depth, { depth = it }, label = { Text(if (item.kind == FurnitureKind.BED) "Length ($unit)" else "Depth ($unit)") },
+                        singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(height, { height = it }, label = { Text("Height ($unit)") }, singleLine = true,
+                    keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+                Text("Wall", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Wall.entries.forEach { w -> FilterChip(selected = wall == w, onClick = { wall = w }, label = { Text(w.label.removeSuffix(" wall")) }) }
+                }
+                Text("Finish", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Finish.entries.forEach { f ->
+                        FilterChip(
+                            selected = finish == f, onClick = { finish = f },
+                            label = { Text(f.label) },
+                            leadingIcon = {
+                                Box(Modifier.size(12.dp).background(Color(android.graphics.Color.parseColor(f.colorHex)), RoundedCornerShape(3.dp)))
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(
+                    DesignCommand(
+                        action = "update", item = item.kind.name.lowercase(),
+                        wall = wall.name.lowercase().takeIf { wall != item.wall },
+                        lengthMm = if (length != l0) fromField(length, feet) else null,
+                        depthMm = if (depth != d0) fromField(depth, feet) else null,
+                        heightMm = if (height != h0) fromField(height, feet) else null,
+                        finish = finish.name.lowercase(),
+                    ),
+                )
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun RoomSizeDialog(w: Float, d: Float, h: Float, feet: Boolean, onDismiss: () -> Unit, onSave: (Float?, Float?, Float?) -> Unit) {
+    var width by remember { mutableStateOf(toField(w, feet)) }
+    var depth by remember { mutableStateOf(toField(d, feet)) }
+    var height by remember { mutableStateOf(toField(h, feet)) }
+    val unit = if (feet) "ft" else "mm"
+    val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Room size") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Pre-filled from the walls measured in this room. Width runs along the back wall.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(width, { width = it }, label = { Text("Width ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(depth, { depth = it }, label = { Text("Depth ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(height, { height = it }, label = { Text("Ceiling height ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet)) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

@@ -48,6 +48,15 @@ class Prefs(private val context: Context) {
         get() = sp.getString("currency", null) ?: "₹"
         set(value) = sp.edit().putString("currency", value.ifBlank { "₹" }).apply()
 
+    /** Gemini API key for the voice design assistant; blank means offline phrase matching only. */
+    var aiKey: String
+        get() = sp.getString("ai_key", null) ?: ""
+        set(value) = sp.edit().putString("ai_key", value.trim()).apply()
+
+    var aiModel: String
+        get() = sp.getString("ai_model", null)?.takeIf { it.isNotBlank() } ?: "gemini-2.5-flash"
+        set(value) = sp.edit().putString("ai_model", value.trim()).apply()
+
     var lastBackupAt: Long?
         get() = sp.getLong("last_backup_at", 0L).takeIf { it > 0L }
         set(value) = sp.edit().putLong("last_backup_at", value ?: 0L).apply()

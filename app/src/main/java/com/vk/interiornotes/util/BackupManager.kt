@@ -73,6 +73,7 @@ class BackupManager(
         val material: String = "",
         val budget: String = "",
         val createdAt: Long = System.currentTimeMillis(),
+        val design: String? = null,
         val items: List<ItemDto> = emptyList(),
     )
 
@@ -114,7 +115,7 @@ class BackupManager(
                 }
                 AreaDto(
                     name = a.name, notes = a.notes, tags = a.tags, material = a.material,
-                    budget = a.budget, createdAt = a.createdAt, items = items,
+                    budget = a.budget, createdAt = a.createdAt, design = a.design, items = items,
                 )
             }
             ProjectDto(
@@ -211,7 +212,7 @@ class BackupManager(
                 val aid = repo.insertArea(
                     AreaEntity(
                         projectId = pid, name = a.name, notes = a.notes, tags = a.tags,
-                        material = a.material, budget = a.budget, createdAt = a.createdAt,
+                        material = a.material, budget = a.budget, createdAt = a.createdAt, design = a.design,
                     )
                 )
                 for (r in a.items) {

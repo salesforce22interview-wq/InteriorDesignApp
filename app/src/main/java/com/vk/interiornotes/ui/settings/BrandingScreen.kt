@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.ui.common.EmailField
 import com.vk.interiornotes.util.Branding
+import com.vk.interiornotes.util.DEFAULT_AI_MODEL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -166,7 +167,7 @@ fun BrandingScreen(onBack: () -> Unit) {
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth())
             OutlinedTextField(aiModel, { aiModel = it.trim() }, label = { Text("Model") }, singleLine = true,
-                supportingText = { Text("Default gemini-2.5-flash") }, modifier = Modifier.fillMaxWidth())
+                supportingText = { Text("Leave as $DEFAULT_AI_MODEL unless Google tells you otherwise") }, modifier = Modifier.fillMaxWidth())
             var testing by remember { mutableStateOf(false) }
             OutlinedButton(
                 enabled = !testing && aiKey.isNotBlank(),

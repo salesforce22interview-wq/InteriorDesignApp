@@ -19,6 +19,23 @@ data class Branding(
     val contactLine: String get() = listOf(phone, email, website).filter { it.isNotBlank() }.joinToString("  •  ")
 }
 
+/** Model used when none is set. gemini-2.5-flash was retired by Google; 3.5 Flash-Lite is its documented replacement. */
+const val DEFAULT_AI_MODEL = "gemini-3.5-flash-lite"
+
+/** Retired model names mapped to their replacements, so saved settings keep working without user action. */
+private val RETIRED_MODELS = mapOf(
+    "gemini-2.5-flash" to "gemini-3.5-flash-lite",
+    "gemini-2.5-pro" to "gemini-3.8-flash",
+    "gemini-2.0-flash" to "gemini-3.5-flash-lite",
+    "gemini-2.0-flash-lite" to "gemini-3.5-flash-lite",
+)
+
+fun normalizeAiModel(raw: String?): String {
+    val m = raw?.trim()?.removePrefix("models/").orEmpty()
+    if (m.isEmpty()) return DEFAULT_AI_MODEL
+    return RETIRED_MODELS[m] ?: m
+}
+
 class Prefs(private val context: Context) {
     private val sp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
 
@@ -54,8 +71,8 @@ class Prefs(private val context: Context) {
         set(value) = sp.edit().putString("ai_key", value.trim()).apply()
 
     var aiModel: String
-        get() = sp.getString("ai_model", null)?.takeIf { it.isNotBlank() } ?: "gemini-2.5-flash"
-        set(value) = sp.edit().putString("ai_model", value.trim()).apply()
+        get() = normalizeAiModel(sp.getString("ai_model", null))
+        set(value) = sp.edit().putString("ai_model", normalizeAiModel(value)).apply()
 
     var lastBackupAt: Long?
         get() = sp.getLong("last_backup_at", 0L).takeIf { it > 0L }

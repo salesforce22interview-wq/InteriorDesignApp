@@ -41,7 +41,7 @@ class GeminiClient(private val prefs: Prefs) {
     ): String {
         val key = prefs.aiKey.trim()
         if (key.isEmpty()) throw AiException("AI is off: add a Gemini API key in My business")
-        val model = prefs.aiModel.ifBlank { "gemini-2.5-flash" }
+        val model = prefs.aiModel
         val body = buildJsonObject {
             put("contents", buildJsonArray {
                 add(buildJsonObject {
@@ -60,8 +60,8 @@ class GeminiClient(private val prefs: Prefs) {
             put("generationConfig", buildJsonObject {
                 if (jsonAnswer) put("responseMimeType", "application/json")
                 put("temperature", 0.2)
-                // Only Flash models accept a zero thinking budget.
-                if (fast && model.contains("flash")) put("thinkingConfig", buildJsonObject { put("thinkingBudget", 0) })
+                // Only the 2.5 family takes a zero thinking budget; newer models reject it.
+                if (fast && model.startsWith("gemini-2.5")) put("thinkingConfig", buildJsonObject { put("thinkingBudget", 0) })
             })
         }
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${URLEncoder.encode(model, "UTF-8")}:generateContent")
@@ -84,7 +84,7 @@ class GeminiClient(private val prefs: Prefs) {
                     when {
                         code == 400 && apiMsg.contains("API key", true) -> "Gemini API key is not valid. Check it in My business"
                         code == 403 -> "Gemini key not allowed: $apiMsg"
-                        code == 404 -> "Model \"$model\" not found. Use gemini-2.5-flash"
+                        code == 404 -> "Model \"$model\" isn't available for this key. Set the model to $DEFAULT_AI_MODEL in My business"
                         code == 429 -> "Gemini free quota used up for now. Try again in a minute"
                         code >= 500 -> "Gemini is busy (HTTP $code). Try again"
                         else -> apiMsg.ifBlank { "HTTP $code" }

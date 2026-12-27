@@ -19,6 +19,8 @@ enum class FurnitureKind(
     BED("Bed", 1525f, 2030f, 450f, Finish.WALNUT, "Bed"),
     SIDE_TABLE("Side table", 450f, 400f, 550f, Finish.WALNUT, "Side Table"),
     DRESSER("Dresser", 900f, 450f, 750f, Finish.OAK, "Dressing"),
+    STUDY_TABLE("Study table", 1200f, 600f, 750f, Finish.OAK, "Study Table"),
+    TV_UNIT("TV unit", 1500f, 400f, 500f, Finish.WALNUT, "TV Unit"),
 }
 
 @Serializable
@@ -138,6 +140,8 @@ fun parseKind(s: String?): FurnitureKind? {
         k.contains("wardrobe") || k.contains("almirah") || k.contains("almari") || k.contains("almira") ||
             k.contains("cupboard") || k.contains("closet") || k.contains("storage unit") -> FurnitureKind.WARDROBE
         k.contains("side table") || k.contains("bedside") || k.contains("night") -> FurnitureKind.SIDE_TABLE
+        k.contains("study") || k.contains("desk") || k.contains("work table") || k.contains("computer table") -> FurnitureKind.STUDY_TABLE
+        k.contains("tv") || k.contains("television") || k.contains("media") || k.contains("entertainment") -> FurnitureKind.TV_UNIT
         k.contains("dress") || k.contains("vanity") || k.contains("mirror") -> FurnitureKind.DRESSER
         k.contains("bed") || Regex("""\b(cot|palang|takht)\b""").containsMatchIn(k) -> FurnitureKind.BED
         else -> null

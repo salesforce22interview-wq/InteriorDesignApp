@@ -65,7 +65,8 @@ object DesignPlanner {
         FurnitureKind.WARDROBE -> Wall.LEFT
         FurnitureKind.LOFT -> d.items.lastOrNull { it.kind == FurnitureKind.WARDROBE }?.wall ?: Wall.LEFT
         FurnitureKind.BED, FurnitureKind.SIDE_TABLE -> d.items.lastOrNull { it.kind == FurnitureKind.BED }?.wall ?: Wall.BACK
-        FurnitureKind.DRESSER -> Wall.RIGHT
+        FurnitureKind.DRESSER, FurnitureKind.STUDY_TABLE -> Wall.RIGHT
+        FurnitureKind.TV_UNIT -> Wall.FRONT
     }
 
     private fun offsetFor(wall: Wall, wallLen: Float, length: Float, position: String?, fallback: Float): Float {
@@ -160,7 +161,7 @@ object DesignPlanner {
             val probe = base.copy(items = base.items + added)
             if (probe.items.none { probe.box(it).overlaps(probe.box(item)) }) added += item
         }
-        if (added.isEmpty()) return d to "No room beside the bed for side tables"
+        if (added.isEmpty()) return d to "No room beside the bed for side tables (need at least ${formatLen(length, feet)} free on a side)"
         return base.copy(items = base.items + added) to
             "Added ${added.size} side table${if (added.size > 1) "s" else ""} ${formatLen(length, feet)} × ${formatLen(height, feet)}"
     }

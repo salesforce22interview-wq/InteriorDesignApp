@@ -157,6 +157,24 @@ class DesignRenderer(private val density: Float) {
                 val mz = i.height + 150f
                 if (mz + 300f < d.height) add(Part(local((i.length - mw) / 2, 0f, mz, mw, 25f, min(850f, d.height - mz - 100f)), Color.parseColor("#CFE3EA"), i))
             }
+            FurnitureKind.STUDY_TABLE -> buildList {
+                val topThick = 45f
+                val legH = max(100f, i.height - topThick)
+                val pedW = min(400f, i.length * 0.35f)
+                // Tabletop
+                add(Part(local(0f, 0f, legH, i.length, i.depth, topThick), color, i))
+                // Left side panel
+                add(Part(local(0f, 0f, 0f, 45f, i.depth, legH), color, i))
+                // Right drawer pedestal
+                add(Part(local(i.length - pedW, 0f, 0f, pedW, i.depth, legH), color, i, Detail.DRAWERS))
+            }
+            FurnitureKind.TV_UNIT -> buildList {
+                add(Part(d.box(i), color, i, Detail.DRAWERS))
+                val tvW = min(1200f, i.length * 0.8f)
+                val tvH = tvW * 0.56f
+                val tvZ = i.height + 250f
+                if (tvZ + tvH < d.height) add(Part(local((i.length - tvW) / 2, 0f, tvZ, tvW, 40f, tvH), Color.parseColor("#22252A"), i))
+            }
             FurnitureKind.BED -> buildList {
                 val head = 80f
                 add(Part(local(0f, 0f, 0f, i.length, head, min(1050f, d.height)), color, i))

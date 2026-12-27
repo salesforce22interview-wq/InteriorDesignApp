@@ -27,7 +27,8 @@ class DesignAssistant(private val gemini: GeminiClient) {
             val res = ai.getOrNull()
             if (res != null && res.commands.isNotEmpty()) {
                 val result = DesignPlanner.apply(design, res.commands, feet, selectedId)
-                return Reply(result.design, result.messages, usedAi = true, note = res.reply.takeIf { it.isNotBlank() })
+                val replyNote = if (result.design != design) res.reply.takeIf { it.isNotBlank() } else null
+                return Reply(result.design, result.messages, usedAi = true, note = replyNote)
             }
             note = if (res != null) res.reply.ifBlank { null }
             else "AI: ${ai.exceptionOrNull()?.message ?: "failed"}. Used offline mode."
@@ -59,7 +60,7 @@ Room in mm: width ${design.width.roundToInt()} (back and front walls), depth ${d
 Current items: $items
 Selected item id: ${selectedId ?: "none"}
 
-Items: wardrobe, loft, bed, side_table, dresser. Walls: back, front, left, right.
+Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit. Walls: back, front, left, right.
 position: center, left, right (as seen standing in the room facing that wall), or both (side tables).
 Actions: add, update (resize, recolour or move an existing item), remove, clear (all furniture), room (set room size).
 Use update, not add, when that item already exists unless the designer clearly wants another one.

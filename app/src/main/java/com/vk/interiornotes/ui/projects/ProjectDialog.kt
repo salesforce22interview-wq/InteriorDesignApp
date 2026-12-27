@@ -47,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.data.ProjectEntity
+import com.vk.interiornotes.data.ProjectStatus
+import com.vk.interiornotes.ui.common.EmailField
+import androidx.compose.material3.FilterChip
 import com.vk.interiornotes.util.DeviceLocation
 import com.vk.interiornotes.util.MapLinks
 import com.vk.interiornotes.util.MapPoint
@@ -65,6 +68,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
     var email by remember { mutableStateOf(initial.email) }
     var locationName by remember { mutableStateOf(initial.site) }
     var notes by remember { mutableStateOf(initial.notes) }
+    var status by remember { mutableStateOf(initial.projectStatus) }
     var measuredBy by remember {
         mutableStateOf(if (initial.id == 0L && initial.measuredBy.isBlank()) container.prefs.lastMeasuredBy else initial.measuredBy)
     }
@@ -137,8 +141,13 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     keyboardOptions = words, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(phone, { phone = it }, label = { Text("Contact number") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(email, { email = it }, label = { Text("Email (optional)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+                EmailField(email, { email = it }, label = "Email (optional)", modifier = Modifier.fillMaxWidth())
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProjectStatus.entries.forEach { st ->
+                        FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st.label) })
+                    }
+                }
 
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text("Location", style = MaterialTheme.typography.labelLarge)
@@ -198,7 +207,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     initial.copy(
                         name = name.trim(), clientName = owner.trim(), phone = phone.trim(), email = email.trim(),
                         site = locationName.trim(), mapLat = point?.lat, mapLng = point?.lng, mapLink = link.trim(),
-                        measuredBy = measuredBy.trim(), notes = notes.trim(),
+                        measuredBy = measuredBy.trim(), notes = notes.trim(), status = status.name,
                     )
                 )
             }) { Text("Save") }

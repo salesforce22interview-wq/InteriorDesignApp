@@ -2,17 +2,28 @@ package com.vk.interiornotes.ui.common
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import com.vk.interiornotes.data.ProjectStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,5 +114,48 @@ fun SketchThumbnail(drawingJson: String, photoPath: String?, modifier: Modifier 
     Canvas(modifier) {
         val t = ViewTransform.fit(drawing.width, drawing.height, size.width, size.height)
         drawIntoCanvas { renderer.draw(it.nativeCanvas, drawing, photo, t) }
+    }
+}
+
+@Composable
+fun StatusBadge(status: ProjectStatus, onClick: (() -> Unit)? = null) {
+    Text(
+        status.label,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = Color(status.textColor),
+        modifier = Modifier
+            .background(Color(status.bgColor), RoundedCornerShape(12.dp))
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+private val EMAIL_DOMAINS = listOf("@gmail.com", "@hotmail.com", "@outlook.com", "@yahoo.com")
+
+/** Email field with quick selectable domain chips so users only type the name part. */
+@Composable
+fun EmailField(value: String, onValueChange: (String) -> Unit, label: String = "Email", modifier: Modifier = Modifier) {
+    Column(modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(label) },
+            placeholder = { Text("name@gmail.com") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val local = value.substringBefore('@').trim()
+        if (local.isNotEmpty() && !EMAIL_DOMAINS.any { value.endsWith(it, ignoreCase = true) }) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                EMAIL_DOMAINS.forEach { domain ->
+                    AssistChip(onClick = { onValueChange(local + domain) }, label = { Text(domain) })
+                }
+            }
+        }
     }
 }

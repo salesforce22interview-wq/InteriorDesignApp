@@ -30,12 +30,26 @@ data class ProjectEntity(
     val signedBy: String = "",
     val signedAt: Long? = null,
     val signaturePath: String? = null,
+    /** Project progress: DRAFT, IN_PROGRESS, or COMPLETED. */
+    val status: String = ProjectStatus.DRAFT.name,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
     val hasMapLocation: Boolean get() = (mapLat != null && mapLng != null) || mapLink.isNotBlank()
     val checkedItems: Set<String> get() = checklist.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     val isSigned: Boolean get() = signedAt != null
+    val projectStatus: ProjectStatus get() = ProjectStatus.from(status)
+}
+
+enum class ProjectStatus(val label: String, val bgColor: Long, val textColor: Long) {
+    DRAFT("Draft", 0xFFE9ECEF, 0xFF495057),
+    IN_PROGRESS("In progress", 0xFFFFF3BF, 0xFFD9480F),
+    COMPLETED("Completed", 0xFFD3F9D8, 0xFF2B8A3E);
+
+    companion object {
+        fun from(raw: String?): ProjectStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: DRAFT
+    }
 }
 
 val SITE_CHECKLIST = listOf(
@@ -124,9 +138,12 @@ data class ProjectWithCount(
     val site: String,
     val mapLat: Double?,
     val mapLink: String,
+    val status: String,
     val updatedAt: Long,
     val areaCount: Int,
-)
+) {
+    val projectStatus: ProjectStatus get() = ProjectStatus.from(status)
+}
 
 data class AreaWithCount(
     val id: Long,

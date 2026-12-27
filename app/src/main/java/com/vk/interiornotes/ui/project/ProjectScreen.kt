@@ -84,8 +84,10 @@ import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.data.AreaWithCount
 import com.vk.interiornotes.data.ProjectEntity
+import com.vk.interiornotes.data.ProjectStatus
 import com.vk.interiornotes.ui.common.ConfirmDialog
 import com.vk.interiornotes.ui.common.EmptyState
+import com.vk.interiornotes.ui.common.StatusBadge
 import com.vk.interiornotes.ui.common.TextInputDialog
 import com.vk.interiornotes.ui.projects.ProjectDialog
 import com.vk.interiornotes.util.MapLinks
@@ -160,6 +162,21 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             project?.let { p ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    StatusBadge(p.projectStatus, onClick = {
+                        val all = ProjectStatus.entries
+                        val next = all[(all.indexOf(p.projectStatus) + 1) % all.size]
+                        scope.launch { repo.saveProject(p.copy(status = next.name)) }
+                    })
+                    TextButton(onClick = { exportPdf() }, enabled = !exporting) {
+                        Icon(Icons.Default.PictureAsPdf, null, Modifier.size(18.dp))
+                        Text("Send copy to customer", Modifier.padding(start = 6.dp))
+                    }
+                }
                 ProjectInfoCard(p, onEdit = { editingProject = p })
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
@@ -271,7 +288,6 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                 container.prefs.currency = currency
                 showRates = false
                 ratesVersion++
-                showEstimate = true
             },
         )
     }

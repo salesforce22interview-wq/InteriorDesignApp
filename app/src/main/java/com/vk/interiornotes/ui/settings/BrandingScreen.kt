@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
+import com.vk.interiornotes.ui.common.EmailField
 import com.vk.interiornotes.util.Branding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -143,8 +144,7 @@ fun BrandingScreen(onBack: () -> Unit) {
                 keyboardOptions = words, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+            EmailField(email, { email = it }, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(website, { website = it }, label = { Text("Website / Instagram (optional)") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(address, { address = it }, label = { Text("Office address") }, minLines = 2,

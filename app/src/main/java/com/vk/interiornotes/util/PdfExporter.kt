@@ -72,7 +72,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             }
         }
         val estimate = if (onlyAreaId == null) Estimator.forProject(repo, prefs, projectId) else null
-        if (onlyAreaId == null && (project.checkedItems.isNotEmpty() || project.isSigned || estimate?.isEmpty == false)) {
+        if (onlyAreaId == null && (project.checkedItems.isNotEmpty() || project.isSigned || estimate?.isEmpty == false || prefs.rates.isNotEmpty())) {
             val page = newPage()
             drawSummary(page.canvas, project, estimate, brand, "Page $pageNo")
             doc.finishPage(page)
@@ -159,6 +159,17 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 y = drawWrapped(c, "Notes: " + p.checklistNotes, margin, y - 8f, pageW - 2 * margin, bodyPaint, maxLines = 3) + 10f
             }
             y += 12f
+        }
+
+        if (prefs.rates.isNotEmpty() && y < bottomLimit - 36f) {
+            c.drawText("Rate card (per sq.ft)", margin, y, headPaint)
+            y += 13f
+            val cur = prefs.currency
+            val rateLine = prefs.rates.entries.joinToString("  •  ") { (k, v) ->
+                val num = if (v % 1.0 == 0.0) v.toLong().toString() else "%.0f".format(v)
+                "$k: $cur$num"
+            }
+            y = drawWrapped(c, rateLine, margin, y - 9f, pageW - 2 * margin, bodyPaint, maxLines = 4) + 12f
         }
 
         if (estimate != null && !estimate.isEmpty) {

@@ -59,6 +59,7 @@ class BackupManager(
         val signedBy: String = "",
         val signedAt: Long? = null,
         val signatureFile: String? = null,
+        val status: String = "DRAFT",
         val createdAt: Long = System.currentTimeMillis(),
         val updatedAt: Long = System.currentTimeMillis(),
         val areas: List<AreaDto> = emptyList(),
@@ -121,7 +122,7 @@ class BackupManager(
                 mapLat = p.mapLat, mapLng = p.mapLng, mapLink = p.mapLink, measuredBy = p.measuredBy,
                 notes = p.notes, checklist = p.checklist, checklistNotes = p.checklistNotes,
                 signedBy = p.signedBy, signedAt = p.signedAt, signatureFile = sigName,
-                createdAt = p.createdAt, updatedAt = p.updatedAt, areas = areas,
+                status = p.status, createdAt = p.createdAt, updatedAt = p.updatedAt, areas = areas,
             )
         }
 
@@ -203,7 +204,7 @@ class BackupManager(
                     mapLat = p.mapLat, mapLng = p.mapLng, mapLink = p.mapLink, measuredBy = p.measuredBy,
                     notes = p.notes, checklist = p.checklist, checklistNotes = p.checklistNotes,
                     signedBy = p.signedBy, signedAt = p.signedAt, signaturePath = sigPath,
-                    createdAt = p.createdAt, updatedAt = p.updatedAt,
+                    status = p.status, createdAt = p.createdAt, updatedAt = p.updatedAt,
                 )
             )
             for (a in p.areas) {

@@ -62,6 +62,7 @@ import com.vk.interiornotes.data.ProjectEntity
 import com.vk.interiornotes.data.ProjectWithCount
 import com.vk.interiornotes.ui.common.ConfirmDialog
 import com.vk.interiornotes.ui.common.EmptyState
+import com.vk.interiornotes.ui.common.StatusBadge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -268,7 +269,11 @@ private fun ProjectCard(p: ProjectWithCount, onClick: () -> Unit, onEdit: () -> 
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    StatusBadge(p.projectStatus)
+                }
                 val sub = listOf(p.clientName, p.site).filter { it.isNotBlank() }.joinToString(" • ")
                 val hasMap = p.mapLat != null || p.mapLink.isNotBlank()
                 if (sub.isNotEmpty() || hasMap) Row(verticalAlignment = Alignment.CenterVertically) {

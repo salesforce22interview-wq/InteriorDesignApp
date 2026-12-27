@@ -21,6 +21,7 @@ import com.vk.interiornotes.sketch.Measurement
 import com.vk.interiornotes.sketch.Pt
 import com.vk.interiornotes.sketch.ShapeEl
 import com.vk.interiornotes.sketch.TextEl
+import com.vk.interiornotes.sketch.mmPerUnit
 import com.vk.interiornotes.util.PhotoStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -334,7 +335,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             }
             Tool.CORNERS -> { cornerPreview = snapCorner(p, tol); return true }
             Tool.DRAW, Tool.PEN -> { stroke.clear(); stroke.add(p); return true }
-            Tool.RECT -> { dragA = snapToVertex(p, tol) ?: p; dragB = dragA; return true }
+            Tool.RECT -> { dragA = snapForDimension(p, tol); dragB = dragA; return true }
             Tool.DIMENSION -> { dragA = snapForDimension(p, tol); dragB = dragA; return true }
             Tool.MARKER, Tool.TEXT -> return true
         }
@@ -383,7 +384,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             Tool.SELECT -> Unit
             Tool.CORNERS -> cornerPreview = snapCorner(p, tol)
             Tool.DRAW, Tool.PEN -> stroke.add(p)
-            Tool.RECT -> dragB = snapToVertex(p, tol) ?: p
+            Tool.RECT -> dragB = snapRectCorner(dragA, p, tol)
             Tool.DIMENSION -> dragA?.let { a ->
                 val b = snapForDimension(p, tol)
                 dragB = if (autoStraighten) Geometry.axisSnap(a, b) else b
@@ -409,7 +410,9 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val pts = stroke.toList()
                 stroke.clear()
                 if (tap) { handleTap(p, tol); return }
-                Geometry.strokeToShape(pts, autoStraighten)?.let { add(ShapeEl(points = it.points, closed = it.closed)) }
+                Geometry.strokeToShape(pts, autoStraighten)?.let {
+                    addShapeWithAutoGaps(ShapeEl(points = snapShapeToBorders(it.points, tol), closed = it.closed))
+                }
             }
             Tool.PEN -> {
                 val pts = stroke.toList()
@@ -421,14 +424,18 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val a = dragA; val b = dragB
                 dragA = null; dragB = null
                 if (tap || a == null || b == null) { handleTap(p, tol); return }
-                if (abs(a.x - b.x) > tol / 2 && abs(a.y - b.y) > tol / 2) add(ShapeEl(points = Geometry.rect(a, b), closed = true))
+                if (abs(a.x - b.x) > tol / 2 && abs(a.y - b.y) > tol / 2) {
+                    val pts = snapShapeToBorders(Geometry.rect(a, b), tol, anchor = a)
+                    addShapeWithAutoGaps(ShapeEl(points = pts, closed = true))
+                }
             }
             Tool.DIMENSION -> {
                 val a = dragA; val b = dragB
                 dragA = null; dragB = null
                 if (tap || a == null || b == null) { handleTap(p, tol); return }
                 if (Geometry.dist(a, b) > tol) {
-                    val d = DimensionEl(a = a, b = b)
+                    val autoSize = drawing.mmPerUnit()?.let { measurementFromMm(Geometry.dist(a, b) * it, lastUnit) }
+                    val d = DimensionEl(a = a, b = b, size = autoSize)
                     add(d)
                     dialog = EditorDialog.DimSize(d.id)
                 }
@@ -624,6 +631,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         var best: Pt? = null
         var bestD = tol
         for (s in drawing.elements.filterIsInstance<ShapeEl>()) {
+            if (s.id == excludeId) continue
             for (i in 0 until s.edgeCount) {
                 val (a, b) = s.edge(i)
                 val q = Geometry.projectOnSegment(p, a, b)
@@ -632,5 +640,102 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             }
         }
         return best ?: p
+    }
+
+    /** Finds the smallest closed shape enclosing [p]. */
+    private fun enclosingShape(p: Pt): ShapeEl? = drawing.elements
+        .filterIsInstance<ShapeEl>()
+        .filter { it.closed && it.points.size >= 3 && Geometry.pointInPolygon(p, it.points) }
+        .minByOrNull { abs(Geometry.signedArea(it.points)) }
+
+    /** While dragging a box inside a wall, clamp/snap near its 4 borders so the box doesn't cross them. */
+    private fun snapRectCorner(start: Pt?, p: Pt, tol: Float): Pt {
+        val snapped = snapForDimension(p, tol)
+        val host = start?.let { enclosingShape(it) } ?: return snapped
+        val bb = Geometry.bounds(host.points)
+        val x = if (snapped.x < bb[0] + tol && snapped.x > bb[0] - tol * 2f) bb[0]
+        else if (snapped.x > bb[2] - tol && snapped.x < bb[2] + tol * 2f) bb[2]
+        else snapped.x.coerceIn(bb[0], bb[2])
+        val y = if (snapped.y < bb[1] + tol && snapped.y > bb[1] - tol * 2f) bb[1]
+        else if (snapped.y > bb[3] - tol && snapped.y < bb[3] + tol * 2f) bb[3]
+        else snapped.y.coerceIn(bb[1], bb[3])
+        return Pt(x, y)
+    }
+
+    /** Snaps a newly drawn shape's corners to nearby existing borders and keeps it inside an enclosing wall. */
+    private fun snapShapeToBorders(pts: List<Pt>, tol: Float, anchor: Pt? = null): List<Pt> {
+        if (pts.isEmpty()) return pts
+        val center = anchor ?: Pt(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
+        val host = enclosingShape(center)
+        val hostBb = host?.let { Geometry.bounds(it.points) }
+        return pts.map { pt ->
+            val s = snapForDimension(pt, tol)
+            if (hostBb != null) {
+                val x = when {
+                    abs(s.x - hostBb[0]) <= tol || s.x < hostBb[0] -> hostBb[0]
+                    abs(s.x - hostBb[2]) <= tol || s.x > hostBb[2] -> hostBb[2]
+                    else -> s.x
+                }
+                val y = when {
+                    abs(s.y - hostBb[1]) <= tol || s.y < hostBb[1] -> hostBb[1]
+                    abs(s.y - hostBb[3]) <= tol || s.y > hostBb[3] -> hostBb[3]
+                    else -> s.y
+                }
+                Pt(x, y)
+            } else s
+        }
+    }
+
+    /**
+     * Adds [shape]; if it sits inside an enclosing 4-sided wall and the drawing already has a scale,
+     * auto-fills its width/height and adds the top/bottom/left/right gap dimensions to the 4 borders.
+     */
+    private fun addShapeWithAutoGaps(shape: ShapeEl) {
+        val scale = drawing.mmPerUnit()
+        val center = if (shape.points.isNotEmpty())
+            Pt(shape.points.map { it.x }.average().toFloat(), shape.points.map { it.y }.average().toFloat())
+        else null
+        val host = center?.let { enclosingShape(it) }
+        if (scale == null || host == null || !shape.closed || shape.points.size != 4) {
+            add(shape)
+            return
+        }
+        val unit = lastUnit
+        val sb = Geometry.bounds(shape.points)
+        val hb = Geometry.bounds(host.points)
+        val wMm = (sb[2] - sb[0]) * scale
+        val hMm = (sb[3] - sb[1]) * scale
+        val autoSizes = buildMap {
+            if (wMm > 1) put(0, measurementFromMm(wMm, unit))
+            if (hMm > 1) put(1, measurementFromMm(hMm, unit))
+        }
+        val enriched = shape.copy(edgeSizes = shape.edgeSizes + autoSizes)
+        val cx = (sb[0] + sb[2]) / 2f
+        val cy = (sb[1] + sb[3]) / 2f
+        val minGap = 6f
+        val gaps = buildList<Element> {
+            if (sb[1] - hb[1] > minGap) add(DimensionEl(a = Pt(cx, hb[1]), b = Pt(cx, sb[1]), size = measurementFromMm((sb[1] - hb[1]) * scale, unit)))
+            if (hb[3] - sb[3] > minGap) add(DimensionEl(a = Pt(cx, sb[3]), b = Pt(cx, hb[3]), size = measurementFromMm((hb[3] - sb[3]) * scale, unit)))
+            if (sb[0] - hb[0] > minGap) add(DimensionEl(a = Pt(hb[0], cy), b = Pt(sb[0], cy), size = measurementFromMm((sb[0] - hb[0]) * scale, unit)))
+            if (hb[2] - sb[2] > minGap) add(DimensionEl(a = Pt(sb[2], cy), b = Pt(hb[2], cy), size = measurementFromMm((hb[2] - sb[2]) * scale, unit)))
+        }
+        commit(drawing.copy(elements = drawing.elements + enriched + gaps))
+        selectedId = enriched.id
+    }
+
+    private fun measurementFromMm(mm: Double, unit: LengthUnit): Measurement {
+        if (unit == LengthUnit.FT_IN) {
+            val totalInches = mm / 25.4
+            val ft = (totalInches / 12.0).toInt()
+            val remIn = totalInches - ft * 12.0
+            val inStr = if (remIn < 0.05) "" else Measurement.formatNumber(remIn)
+            return Measurement(ft.toString(), LengthUnit.FT_IN, inStr)
+        }
+        val v = mm / unit.mmPerUnit
+        val rounded = when (unit) {
+            LengthUnit.MM -> kotlin.math.round(v)
+            else -> kotlin.math.round(v * 10.0) / 10.0
+        }
+        return Measurement(Measurement.formatNumber(rounded), unit)
     }
 }

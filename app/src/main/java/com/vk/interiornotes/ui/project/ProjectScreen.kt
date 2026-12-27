@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CardDefaults
@@ -119,6 +120,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showRates by remember { mutableStateOf(false) }
     var showQuotation by remember { mutableStateOf(false) }
     var showStage by remember { mutableStateOf(false) }
+    var importPlan by remember { mutableStateOf(false) }
     var ratesVersion by remember { mutableIntStateOf(0) }
     val estimate by produceState<Estimate?>(null, project?.updatedAt, ratesVersion) {
         value = withContext(Dispatchers.IO) { Estimator.forProject(repo, container.prefs, projectId) }
@@ -185,6 +187,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val done = SITE_CHECKLIST.count { it in p.checkedItems }
+                    ToolCard(Icons.Default.Dashboard, "Floor plan", "Rooms from plan (AI)") { importPlan = true }
                     ToolCard(Icons.Default.Checklist, "Site checklist", "$done / ${SITE_CHECKLIST.size} checked") { showChecklist = true }
                     val est = estimate
                     ToolCard(
@@ -231,6 +234,8 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             }
         }
     }
+
+    FloorPlanImport(projectId, importPlan) { importPlan = false }
 
     if (adding) {
         AddAreaDialog(

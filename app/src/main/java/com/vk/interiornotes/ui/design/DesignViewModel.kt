@@ -26,7 +26,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
     data class LogEntry(val text: String, val fromUser: Boolean, val ai: Boolean = false)
 
     private val repo = container.repository
-    private val assistant = DesignAssistant(container.prefs)
+    private val assistant = DesignAssistant(container.gemini)
 
     var area by mutableStateOf<AreaEntity?>(null)
         private set
@@ -110,6 +110,20 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         if (command.action == "add") selectedId = result.design.items.lastOrNull()?.id
         result.messages.lastOrNull()?.let { log += LogEntry(it, fromUser = false) }
         save()
+    }
+
+    /** Room size from the walls measured on this room's sketches (overrides floor-plan sizes). */
+    fun useSiteMeasurements() {
+        viewModelScope.launch {
+            val m = withContext(Dispatchers.Default) {
+                roomFromMeasurements(repo.listRequirements(areaId).filterNot { it.isReference }.map { Drawing.fromJson(it.drawingJson) })
+            }
+            if (m == RoomDesign()) {
+                log += LogEntry("No measured walls in this room yet. Measure a wall on a photo or sketch first.", fromUser = false)
+                return@launch
+            }
+            apply(DesignCommand(action = "room", roomWidthMm = m.width, roomDepthMm = m.depth, roomHeightMm = m.height))
+        }
     }
 
     fun add(kind: FurnitureKind) = apply(DesignCommand(action = "add", item = kind.name.lowercase()))

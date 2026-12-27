@@ -9,7 +9,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vk.interiornotes.AppContainer
 import com.vk.interiornotes.data.RequirementEntity
+import com.vk.interiornotes.sketch.AutoSketch
 import com.vk.interiornotes.sketch.DimensionEl
+import com.vk.interiornotes.util.GeminiClient
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.Element
 import com.vk.interiornotes.sketch.Geometry
@@ -279,6 +281,61 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             } finally {
                 exporting = false
             }
+        }
+    }
+
+    // ---------------- AI auto-sketch ----------------
+
+    var autoSketching by mutableStateOf(false); private set
+    var autoResult by mutableStateOf<AutoSketch.Detection?>(null)
+
+    /** Sends the wall photo to Gemini and keeps what it found for the user to apply. */
+    fun autoSketch() {
+        val path = item?.photoPath ?: return
+        if (!container.gemini.enabled) {
+            message = "Auto-sketch needs a free Gemini API key: My business → AI design assistant"
+            return
+        }
+        if (autoSketching) return
+        autoSketching = true
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val jpeg = GeminiClient.jpegForUpload(path) ?: error("Could not read the photo")
+                        AutoSketch.parse(container.gemini.generate(AutoSketch.PROMPT, image = jpeg, fast = false, timeoutMs = 90_000))
+                    }
+                }
+                result.onSuccess { det ->
+                    if (det.wall == null && det.elements.isEmpty()) message = "Couldn't find wall edges in this photo"
+                    else autoResult = det
+                }.onFailure { message = "Auto-sketch: ${it.message}" }
+            } finally {
+                autoSketching = false
+            }
+        }
+    }
+
+    fun applyAutoOnPhoto() {
+        val det = autoResult ?: return
+        autoResult = null
+        val els = AutoSketch.overPhoto(det, drawing.width, drawing.height)
+        commit(drawing.copy(elements = drawing.elements + els, photoFade = maxOf(drawing.photoFade, 0.35f)))
+        selectedId = null
+        tool = Tool.SELECT
+        message = "Traced ${els.size} element(s). Tap lines to add sizes."
+    }
+
+    /** Adds a straight-on line sketch of this wall to the room, like one drawn by hand on a blank sheet. */
+    fun createCleanSketch() {
+        val det = autoResult ?: return
+        val current = item ?: return
+        autoResult = null
+        val sketch = AutoSketch.cleanSketch(det, drawing.width, drawing.height)
+        container.appScope.launch {
+            val id = repo.createRequirement(current.areaId, null, sketch)
+            repo.getRequirement(id)?.let { repo.updateRequirement(it.copy(title = "${current.title} – sketch")) }
+            withContext(Dispatchers.Main) { message = "Clean sketch \"${current.title} – sketch\" added to this room" }
         }
     }
 

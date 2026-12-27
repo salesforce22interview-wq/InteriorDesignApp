@@ -135,10 +135,11 @@ fun parseKind(s: String?): FurnitureKind? {
     val k = s?.lowercase()?.replace('_', ' ')?.trim() ?: return null
     return when {
         k.contains("loft") -> FurnitureKind.LOFT
-        k.contains("wardrobe") || k.contains("almirah") || k.contains("cupboard") || k.contains("closet") -> FurnitureKind.WARDROBE
+        k.contains("wardrobe") || k.contains("almirah") || k.contains("almari") || k.contains("almira") ||
+            k.contains("cupboard") || k.contains("closet") || k.contains("storage unit") -> FurnitureKind.WARDROBE
         k.contains("side table") || k.contains("bedside") || k.contains("night") -> FurnitureKind.SIDE_TABLE
         k.contains("dress") || k.contains("vanity") || k.contains("mirror") -> FurnitureKind.DRESSER
-        k.contains("bed") || k.contains("cot") -> FurnitureKind.BED
+        k.contains("bed") || Regex("""\b(cot|palang|takht)\b""").containsMatchIn(k) -> FurnitureKind.BED
         else -> null
     }
 }

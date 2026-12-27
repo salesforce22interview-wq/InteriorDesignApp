@@ -7,8 +7,11 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -65,7 +68,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +125,23 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var roomDialog by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun viewFrom(targetYaw: Float, targetPitch: Float) {
+        scope.launch {
+            val y0 = yaw
+            val p0 = pitch
+            // Turn the short way round.
+            var dy = (targetYaw - y0) % 360f
+            if (dy > 180f) dy -= 360f
+            if (dy < -180f) dy += 360f
+            val anim = Animatable(0f)
+            anim.animateTo(1f, tween(450)) {
+                yaw = y0 + dy * value
+                pitch = p0 + (targetPitch - p0) * value
+            }
+        }
+    }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
@@ -158,6 +180,22 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                 FilterChip(selected = !plan, onClick = { plan = false }, label = { Text("3D view") })
                 FilterChip(selected = plan, onClick = { plan = true }, label = { Text("Top view") })
                 Box(Modifier.weight(1f))
+                Text(
+                    if (vm.aiEnabled) "AI on" else "Offline",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(if (vm.aiEnabled) Color(0xFF2B8A3E) else Color(0xFF868E96), RoundedCornerShape(6.dp))
+                        .clickable {
+                            Toast.makeText(
+                                context,
+                                if (vm.aiEnabled) "Gemini AI understands free-form requests"
+                                else "Offline: simple furniture phrases only. Add a free Gemini key in My business → AI design assistant.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
                 design?.let {
                     Text("${formatLen(it.width, vm.feet)} × ${formatLen(it.depth, vm.feet)} × ${formatLen(it.height, vm.feet)}",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -202,7 +240,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                         val d = vm.design ?: return@drag
                                         if (!plan) {
                                             yaw += amount.x * 0.35f
-                                            pitch = (pitch - amount.y * 0.25f).coerceIn(8f, 88f)
+                                            pitch = (pitch - amount.y * 0.25f).coerceIn(0f, 88f)
                                         } else {
                                             val id = dragId ?: return@drag
                                             val item = d.items.firstOrNull { it.id == id } ?: return@drag
@@ -236,6 +274,19 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                     )
+                    if (!plan) {
+                        // One-tap straight views: standing in the room, looking square at a wall.
+                        Row(
+                            Modifier.align(Alignment.TopStart).padding(6.dp).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            ViewChip("Straight view") { viewFrom(0f, 6f) }
+                            ViewChip("Left wall") { viewFrom(90f, 6f) }
+                            ViewChip("Right wall") { viewFrom(-90f, 6f) }
+                            ViewChip("Entrance wall") { viewFrom(180f, 6f) }
+                            ViewChip("3D corner") { viewFrom(-32f, 32f) }
+                        }
+                    }
                 } else {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
@@ -283,7 +334,9 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         }
                     } else {
                         val listState = rememberLazyListState()
-                        LaunchedEffect(vm.log.size) { listState.animateScrollToItem(maxOf(0, vm.log.size - 1)) }
+                        LaunchedEffect(vm.log.size, vm.busy) {
+                            listState.animateScrollToItem(maxOf(0, vm.log.size - 1 + if (vm.busy) 1 else 0))
+                        }
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 110.dp), state = listState) {
                             items(vm.log) { e ->
                                 Row(Modifier.padding(vertical = 2.dp)) {
@@ -299,6 +352,13 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                         modifier = Modifier.padding(start = 4.dp),
                                     )
                                 }
+                            }
+                            if (vm.busy) item {
+                                Text(
+                                    if (vm.aiEnabled) "Thinking… (asking Gemini)" else "Working…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
                     }
@@ -337,11 +397,25 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
         }
     }
     if (roomDialog) vm.design?.let { d ->
-        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, onDismiss = { roomDialog = false }) { w, dep, h ->
+        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, onDismiss = { roomDialog = false },
+            onUseMeasured = { roomDialog = false; vm.useSiteMeasurements() }) { w, dep, h ->
             roomDialog = false
             vm.apply(DesignCommand(action = "room", roomWidthMm = w, roomDepthMm = dep, roomHeightMm = h))
         }
     }
+}
+
+@Composable
+private fun ViewChip(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        color = Color(0xFF1F3A5F),
+        modifier = Modifier
+            .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    )
 }
 
 private fun toField(mm: Float, feet: Boolean): String =
@@ -418,7 +492,12 @@ private fun ItemDialog(
 }
 
 @Composable
-private fun RoomSizeDialog(w: Float, d: Float, h: Float, feet: Boolean, onDismiss: () -> Unit, onSave: (Float?, Float?, Float?) -> Unit) {
+private fun RoomSizeDialog(
+    w: Float, d: Float, h: Float, feet: Boolean,
+    onDismiss: () -> Unit,
+    onUseMeasured: () -> Unit,
+    onSave: (Float?, Float?, Float?) -> Unit,
+) {
     var width by remember { mutableStateOf(toField(w, feet)) }
     var depth by remember { mutableStateOf(toField(d, feet)) }
     var height by remember { mutableStateOf(toField(h, feet)) }
@@ -429,8 +508,9 @@ private fun RoomSizeDialog(w: Float, d: Float, h: Float, feet: Boolean, onDismis
         title = { Text("Room size") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Pre-filled from the walls measured in this room. Width runs along the back wall.",
+                Text("From the floor plan or the walls measured in this room. Width runs along the back wall.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onUseMeasured) { Text("Use site measurements") }
                 OutlinedTextField(width, { width = it }, label = { Text("Width ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(depth, { depth = it }, label = { Text("Depth ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(height, { height = it }, label = { Text("Ceiling height ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())

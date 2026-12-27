@@ -54,6 +54,10 @@ import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.foundation.layout.size
+import com.vk.interiornotes.sketch.AutoSketch
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -154,6 +158,10 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
                         Icon(Icons.AutoMirrored.Filled.Undo, "Undo")
                     }
                     IconButton(onClick = vm::redo, enabled = vm.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                    if (vm.hasPhoto) {
+                        if (vm.autoSketching) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
+                        else IconButton(onClick = vm::autoSketch) { Icon(Icons.Default.AutoAwesome, "Auto-sketch from photo (AI)") }
+                    }
                     var showAudio by remember { mutableStateOf(false) }
                     IconButton(onClick = { showAudio = true }) {
                         Icon(
@@ -196,6 +204,31 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
     }
 
     EditorDialogs(vm)
+
+    vm.autoResult?.let { det ->
+        AlertDialog(
+            onDismissRequest = { vm.autoResult = null },
+            icon = { Icon(Icons.Default.AutoAwesome, null) },
+            title = { Text("Auto-sketch") },
+            text = {
+                Text(
+                    "Found: ${AutoSketch.summary(det)}.\n\n" +
+                        "Trace on photo draws these outlines over the photo.\n" +
+                        "Clean sketch adds a new straight-on sketch of this wall to the room, like one drawn by hand. " +
+                        "Then tap the lines to enter the measured sizes.",
+                )
+            },
+            confirmButton = { TextButton(onClick = vm::createCleanSketch) { Text("Clean sketch") } },
+            dismissButton = { TextButton(onClick = vm::applyAutoOnPhoto) { Text("Trace on photo") } },
+        )
+    }
+    if (vm.autoSketching) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xE61F3A5F), contentColor = Color.White) {
+                Text("Reading the wall photo… (10-30 s)", Modifier.padding(16.dp))
+            }
+        }
+    }
 }
 
 @Composable

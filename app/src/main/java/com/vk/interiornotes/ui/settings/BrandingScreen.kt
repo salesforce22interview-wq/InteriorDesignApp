@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -166,6 +167,24 @@ fun BrandingScreen(onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth())
             OutlinedTextField(aiModel, { aiModel = it.trim() }, label = { Text("Model") }, singleLine = true,
                 supportingText = { Text("Default gemini-2.5-flash") }, modifier = Modifier.fillMaxWidth())
+            var testing by remember { mutableStateOf(false) }
+            OutlinedButton(
+                enabled = !testing && aiKey.isNotBlank(),
+                onClick = {
+                    testing = true
+                    prefs.aiKey = aiKey
+                    prefs.aiModel = aiModel
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching { container.gemini.test() } }
+                        testing = false
+                        Toast.makeText(
+                            context,
+                            r.fold({ "AI connected ✓ (${prefs.aiModel})" }, { "AI not working: ${it.message}" }),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                },
+            ) { Text(if (testing) "Testing…" else "Test AI connection") }
         }
     }
 }

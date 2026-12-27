@@ -284,19 +284,46 @@ object DesignPlanner {
     /** Moves an item along its wall to [offset] (drag in the plan view), avoiding collisions where possible. */
     fun slide(d: RoomDesign, id: String, offset: Float): RoomDesign {
         val item = d.items.firstOrNull { it.id == id } ?: return d
-        val o = offset.coerceIn(0f, max(0f, d.wallLength(item.wall) - item.length))
-        val moved = item.copy(offset = o)
+        return moveTo(d, id, item.wall, offset)
+    }
+
+    /** Moves an item to any [wall] and [offset] (drag-and-drop in the plan view), avoiding collisions. */
+    fun moveTo(d: RoomDesign, id: String, wall: Wall, offset: Float): RoomDesign {
+        val item = d.items.firstOrNull { it.id == id } ?: return d
+        val wl = d.wallLength(wall)
+        val len = min(item.length, wl)
+        val o = offset.coerceIn(0f, max(0f, wl - len))
+        val moved = item.copy(wall = wall, length = len, offset = o)
         val others = d.items.filter { it.id != id && !stacked(it, item) }.map { d.box(it) }
         if (others.any { it.overlaps(d.box(moved)) }) return d
         var items = d.items.map { if (it.id == id) moved else it }
         if (item.kind == FurnitureKind.WARDROBE) items = items.map { l ->
             if (l.kind == FurnitureKind.LOFT && l.wall == item.wall && abs(l.offset - item.offset) < 20f && abs(l.length - item.length) < 20f)
-                l.copy(offset = o) else l
+                l.copy(wall = wall, offset = o, length = len) else l
         }
         var nd = relinkLofts(d.copy(items = items))
         if (item.kind == FurnitureKind.BED && nd.items.any { it.kind == FurnitureKind.SIDE_TABLE }) {
             nd = addSideTables(nd, DesignCommand(action = "add", item = "side_table"), false).first
         }
         return nd
+    }
+
+    /** Resizes an item's [offset], [length] and/or [depth] by dragging handles in the plan view. */
+    fun resize(d: RoomDesign, id: String, offset: Float, length: Float, depth: Float): RoomDesign {
+        val item = d.items.firstOrNull { it.id == id } ?: return d
+        val wl = d.wallLength(item.wall)
+        val otherLen = d.wallLength(if (item.wall.alongX) Wall.LEFT else Wall.BACK)
+        val len = length.coerceIn(300f, wl)
+        val o = offset.coerceIn(0f, max(0f, wl - len))
+        val dep = depth.coerceIn(25f, otherLen * 0.85f)
+        val resized = item.copy(offset = o, length = len, depth = dep)
+        val others = d.items.filter { it.id != id && !stacked(it, item) }.map { d.box(it) }
+        if (others.any { it.overlaps(d.box(resized)) }) return d
+        var items = d.items.map { if (it.id == id) resized else it }
+        if (item.kind == FurnitureKind.WARDROBE) items = items.map { l ->
+            if (l.kind == FurnitureKind.LOFT && l.wall == item.wall && abs(l.offset - item.offset) < 20f && abs(l.length - item.length) < 20f)
+                l.copy(offset = o, length = len) else l
+        }
+        return relinkLofts(d.copy(items = items))
     }
 }

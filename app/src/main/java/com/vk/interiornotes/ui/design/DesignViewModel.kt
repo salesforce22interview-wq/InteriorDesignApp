@@ -164,6 +164,16 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         design = DesignPlanner.slide(d, id, offset)
     }
 
+    fun dragMoveTo(id: String, wall: com.vk.interiornotes.design.Wall, offset: Float) {
+        val d = design ?: return
+        design = DesignPlanner.moveTo(d, id, wall, offset)
+    }
+
+    fun dragResize(id: String, offset: Float, length: Float, depth: Float) {
+        val d = design ?: return
+        design = DesignPlanner.resize(d, id, offset, length, depth)
+    }
+
     fun endDrag() {
         val start = dragStart ?: return
         dragStart = null

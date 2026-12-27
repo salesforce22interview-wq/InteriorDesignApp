@@ -415,6 +415,45 @@ class DesignRenderer(private val density: Float) {
 
     fun planView(d: RoomDesign, bounds: RectF) = PlanView(d, bounds, dp(40f))
 
+    enum class PlanHandle { START, END, DEPTH }
+
+    fun planHandles(d: RoomDesign, bounds: RectF, item: DesignItem): Map<PlanHandle, PointF> {
+        val v = planView(d, bounds)
+        val b = d.box(item)
+        val r = RectF(v.sx(b.x), v.sy(b.y), v.sx(b.x2), v.sy(b.y2))
+        return when (item.wall) {
+            Wall.BACK -> mapOf(
+                PlanHandle.START to PointF(r.left, r.centerY()),
+                PlanHandle.END to PointF(r.right, r.centerY()),
+                PlanHandle.DEPTH to PointF(r.centerX(), r.bottom),
+            )
+            Wall.FRONT -> mapOf(
+                PlanHandle.START to PointF(r.left, r.centerY()),
+                PlanHandle.END to PointF(r.right, r.centerY()),
+                PlanHandle.DEPTH to PointF(r.centerX(), r.top),
+            )
+            Wall.LEFT -> mapOf(
+                PlanHandle.START to PointF(r.centerX(), r.top),
+                PlanHandle.END to PointF(r.centerX(), r.bottom),
+                PlanHandle.DEPTH to PointF(r.right, r.centerY()),
+            )
+            Wall.RIGHT -> mapOf(
+                PlanHandle.START to PointF(r.centerX(), r.top),
+                PlanHandle.END to PointF(r.centerX(), r.bottom),
+                PlanHandle.DEPTH to PointF(r.left, r.centerY()),
+            )
+        }
+    }
+
+    fun hitPlanHandle(d: RoomDesign, bounds: RectF, item: DesignItem, px: Float, py: Float): PlanHandle? {
+        val tol = dp(20f)
+        return planHandles(d, bounds, item).entries.minByOrNull { (_, p) ->
+            val dx = p.x - px; val dy = p.y - py; sqrt(dx * dx + dy * dy)
+        }?.takeIf { (_, p) ->
+            val dx = p.x - px; val dy = p.y - py; sqrt(dx * dx + dy * dy) <= tol
+        }?.key
+    }
+
     /** Item under a plan-view touch; floor items win over lofts above them. */
     fun hitPlan(d: RoomDesign, bounds: RectF, px: Float, py: Float): DesignItem? {
         val v = planView(d, bounds)
@@ -475,6 +514,16 @@ class DesignRenderer(private val density: Float) {
             else "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}, ${formatLen(i.height, feet)} H"
             val y = if (i.kind == FurnitureKind.LOFT) r.bottom - dp(10f) else r.centerY()
             placeLabel(canvas, "${i.kind.label}  $size", r.centerX(), y, if (i.id == selectedId) accent else Color.parseColor("#212529"), placed, small = true)
+        }
+        // Draw resize handles on top of the selected item so they are easy to grab.
+        d.items.firstOrNull { it.id == selectedId }?.let { sel ->
+            val rad = dp(6.5f)
+            for ((_, pt) in planHandles(d, bounds, sel)) {
+                fill.color = Color.WHITE
+                canvas.drawCircle(pt.x, pt.y, rad, fill)
+                stroke.color = accent; stroke.strokeWidth = dp(2.4f); stroke.pathEffect = null
+                canvas.drawCircle(pt.x, pt.y, rad, stroke)
+            }
         }
         canvas.restore()
     }

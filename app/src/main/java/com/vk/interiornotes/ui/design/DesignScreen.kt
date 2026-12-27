@@ -214,8 +214,11 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFFF8F6F2))) {
                 if (design != null) {
                     var dragId by remember { mutableStateOf<String?>(null) }
+                    var dragHandle by remember { mutableStateOf<DesignRenderer.PlanHandle?>(null) }
                     var dragStartOffset by remember { mutableFloatStateOf(0f) }
-                    var dragAccum by remember { mutableFloatStateOf(0f) }
+                    var dragStartLen by remember { mutableFloatStateOf(0f) }
+                    var dragStartDepth by remember { mutableFloatStateOf(0f) }
+                    var dragStartWall by remember { mutableStateOf(Wall.BACK) }
                     Canvas(
                         Modifier.fillMaxSize()
                             .pointerInput(plan) {
@@ -232,18 +235,33 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                         if (plan) {
                                             val d = vm.design ?: return@start
                                             val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                                            val sel = d.items.firstOrNull { it.id == vm.selectedId }
+                                            val handle = sel?.let { renderer.hitPlanHandle(d, b, it, pos.x, pos.y) }
+                                            if (sel != null && handle != null) {
+                                                dragId = sel.id
+                                                dragHandle = handle
+                                                dragStartOffset = sel.offset
+                                                dragStartLen = sel.length
+                                                dragStartDepth = sel.depth
+                                                dragStartWall = sel.wall
+                                                vm.beginDrag()
+                                                return@start
+                                            }
                                             val hit = renderer.hitPlan(d, b, pos.x, pos.y)
                                             if (hit != null) {
                                                 vm.selectedId = hit.id
                                                 dragId = hit.id
+                                                dragHandle = null
                                                 dragStartOffset = hit.offset
-                                                dragAccum = 0f
+                                                dragStartLen = hit.length
+                                                dragStartDepth = hit.depth
+                                                dragStartWall = hit.wall
                                                 vm.beginDrag()
                                             }
                                         }
                                     },
-                                    onDragEnd = { if (dragId != null) { dragId = null; vm.endDrag() } },
-                                    onDragCancel = { if (dragId != null) { dragId = null; vm.endDrag() } },
+                                    onDragEnd = { if (dragId != null) { dragId = null; dragHandle = null; vm.endDrag() } },
+                                    onDragCancel = { if (dragId != null) { dragId = null; dragHandle = null; vm.endDrag() } },
                                     onDrag = drag@{ change, amount ->
                                         change.consume()
                                         val d = vm.design ?: return@drag
@@ -252,11 +270,48 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                             pitch = (pitch - amount.y * 0.25f).coerceIn(0f, 88f)
                                         } else {
                                             val id = dragId ?: return@drag
-                                            val item = d.items.firstOrNull { it.id == id } ?: return@drag
                                             val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
-                                            val scale = renderer.planView(d, b).scale
-                                            dragAccum += (if (item.wall.alongX) amount.x else amount.y) / scale
-                                            vm.dragTo(id, dragStartOffset + dragAccum)
+                                            val pv = renderer.planView(d, b)
+                                            val wx = pv.wx(change.position.x).coerceIn(0f, d.width)
+                                            val wy = pv.wy(change.position.y).coerceIn(0f, d.depth)
+                                            fun snap(v: Float) = (v / 25f).roundToInt() * 25f
+                                            val handle = dragHandle
+                                            if (handle != null) {
+                                                val w = dragStartWall
+                                                val along = if (w.alongX) wx else wy
+                                                val startEnd = dragStartOffset + dragStartLen
+                                                when (handle) {
+                                                    DesignRenderer.PlanHandle.START -> {
+                                                        val newStart = snap(along).coerceIn(0f, startEnd - 300f)
+                                                        vm.dragResize(id, newStart, startEnd - newStart, dragStartDepth)
+                                                    }
+                                                    DesignRenderer.PlanHandle.END -> {
+                                                        val newEnd = snap(along).coerceIn(dragStartOffset + 300f, d.wallLength(w))
+                                                        vm.dragResize(id, dragStartOffset, newEnd - dragStartOffset, dragStartDepth)
+                                                    }
+                                                    DesignRenderer.PlanHandle.DEPTH -> {
+                                                        val dep = when (w) {
+                                                            Wall.BACK -> wy
+                                                            Wall.FRONT -> d.depth - wy
+                                                            Wall.LEFT -> wx
+                                                            Wall.RIGHT -> d.width - wx
+                                                        }
+                                                        vm.dragResize(id, dragStartOffset, dragStartLen, snap(dep))
+                                                    }
+                                                }
+                                            } else {
+                                                // Snap to whichever wall the finger is closest to.
+                                                val dists = listOf(
+                                                    Wall.BACK to wy,
+                                                    Wall.FRONT to (d.depth - wy),
+                                                    Wall.LEFT to wx,
+                                                    Wall.RIGHT to (d.width - wx),
+                                                )
+                                                val wall = dists.minBy { it.second }.first
+                                                val posAlong = if (wall.alongX) wx else wy
+                                                val offset = snap(posAlong - dragStartLen / 2f)
+                                                vm.dragMoveTo(id, wall, offset)
+                                            }
                                         }
                                     },
                                 )
@@ -278,7 +333,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         )
                     }
                     Text(
-                        if (plan) "Tap to select • drag along the wall to move" else "Drag to rotate",
+                        if (plan) "Drag to move (any wall) • drag handles to resize" else "Drag to rotate",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),

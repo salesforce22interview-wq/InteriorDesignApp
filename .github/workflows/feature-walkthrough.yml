@@ -57,5 +57,7 @@ jobs:
             out/walkthrough.mp4
             out/subtitles.srt
             out/instrument.log
+            out/*.png
+            out/*.xml
           retention-days: 30
           if-no-files-found: warn

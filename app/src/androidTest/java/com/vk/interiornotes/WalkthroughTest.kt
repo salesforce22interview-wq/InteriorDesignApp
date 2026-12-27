@@ -1,14 +1,21 @@
 package com.vk.interiornotes
 
-import android.content.Intent
 import android.util.Log
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject
-import androidx.test.uiautomator.UiScrollable
-import androidx.test.uiautomator.UiSelector
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -16,12 +23,18 @@ import java.io.File
 /**
  * Drives the app through its main features while the CI emulator records the screen.
  *
- * Each [step] writes "<epochMillis>\t<caption>" to walkthrough_timeline.tsv in the app's private
- * storage. The host script reads it with `run-as` and turns it into burned-in subtitles.
- * Captions must stay plain text (no quotes) because they are shown on the video as-is.
+ * Buttons and chips are located through Compose's semantics tree (the same labels a screen reader
+ * uses), because the Android accessibility tree does not expose the text of Material buttons.
+ * Canvas taps use real touches via UiDevice so the drawing gestures are visible on the video.
+ *
+ * Each [step] appends "<epochMillis>\t<caption>" to walkthrough_timeline.tsv in the app's private
+ * storage. The host script reads it with `run-as` and burns the captions into the video.
  */
 @RunWith(AndroidJUnit4::class)
 class WalkthroughTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device: UiDevice = UiDevice.getInstance(instrumentation)
@@ -32,13 +45,7 @@ class WalkthroughTest {
     @Test
     fun recordWalkthrough() {
         timeline.delete()
-        device.pressHome()
-        context.startActivity(
-            context.packageManager.getLaunchIntentForPackage(PKG)!!
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        )
         pause(2500)
-        allowPermissions()
         dumpState("start")
 
         step("Interior Site Notes: every feature, shown on a real phone")
@@ -58,7 +65,6 @@ class WalkthroughTest {
             tap("Master Bedroom (MBR)")
             tap("Kitchen")
             tap("Add")
-            pause(1000)
             tap("Master Bedroom (MBR)")
         }
 
@@ -95,21 +101,18 @@ class WalkthroughTest {
         section("sketch") {
             step("Sketch a wall: tap its corners, then close the shape")
             tap("Sketch")
-            pause(1500)
             tap("Corners")
             listOf(0.2 to 0.3, 0.8 to 0.3, 0.8 to 0.55, 0.2 to 0.55).forEach { (fx, fy) ->
                 device.click(px(fx), py(fy))
                 pause(700)
             }
             tap("Close shape")
-            pause(1000)
             step("Tap a wall line and type its length")
             tap("Select")
             device.click(px(0.5), py(0.3))
             pause(1200)
             type(0, "3600")
             tap("Save")
-            pause(1500)
             step("Measurements show on the drawing and update the 3D model")
             pause(2000)
             pressBack()
@@ -159,7 +162,7 @@ class WalkthroughTest {
             block()
         } catch (t: Throwable) {
             Log.e(TAG, "Section '$name' failed: ${t.message}")
-            failures += "$name (${t.message?.take(120)})"
+            failures += "$name (${t.message?.take(160)})"
             dumpState("fail_$name")
         }
     }
@@ -178,50 +181,44 @@ class WalkthroughTest {
         pause(1500)
     }
 
-    private fun tap(text: String, timeoutMs: Long = 15_000) {
-        val o = device.findObject(UiSelector().text(text))
-        check(o.waitForExists(timeoutMs)) { "not on screen: $text" }
-        o.click()
-        pause(800)
+    private fun waitForText(text: String, timeoutMs: Long = 15_000) {
+        rule.waitUntil(timeoutMs) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun tapDesc(description: String, timeoutMs: Long = 15_000) {
-        val o = device.findObject(UiSelector().description(description))
-        check(o.waitForExists(timeoutMs)) { "not on screen: $description" }
-        o.click()
-        pause(800)
+    private fun tap(text: String) {
+        waitForText(text)
+        rule.onNodeWithText(text).performClick()
+        settle()
+    }
+
+    private fun tapDesc(description: String) {
+        rule.waitUntil(15_000) { rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription(description).performClick()
+        settle()
     }
 
     private fun tapScroll(text: String) {
-        runCatching { UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text(text)) }
-        tap(text)
+        waitForText(text)
+        runCatching { rule.onNodeWithText(text).performScrollTo() }
+        rule.onNodeWithText(text).performClick()
+        settle()
     }
 
-    /** Text field by position on screen (0 = first field from the top). */
-    private fun field(index: Int): UiObject {
-        val o = device.findObject(UiSelector().className("android.widget.EditText").instance(index))
-        check(o.waitForExists(10_000)) { "text field $index not on screen" }
-        return o
-    }
-
+    /** Text field by position (0 = first editable field shown, counting from the top of the topmost screen). */
     private fun type(index: Int, text: String) {
-        val f = field(index)
-        f.click()
-        pause(400)
-        f.setText(text)
-        pause(600)
+        rule.waitUntil(15_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size > index }
+        rule.onAllNodes(hasSetTextAction())[index].performTextReplacement(text)
+        settle()
+    }
+
+    private fun settle() {
+        rule.waitForIdle()
+        pause(800)
     }
 
     private fun pressBack() {
         device.pressBack()
         pause(900)
-    }
-
-    private fun allowPermissions() {
-        for (label in listOf("While using the app", "Allow")) {
-            val o = device.findObject(UiSelector().text(label))
-            if (o.waitForExists(1500)) o.click()
-        }
     }
 
     private fun px(fraction: Double) = (device.displayWidth * fraction).toInt()
@@ -231,7 +228,6 @@ class WalkthroughTest {
 
     private companion object {
         const val TAG = "Walkthrough"
-        const val PKG = "com.vk.interiornotes"
         const val TIMELINE_NAME = "walkthrough_timeline.tsv"
     }
 }

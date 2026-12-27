@@ -367,7 +367,19 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     }
 
     /** Returns false when the touch is not used by the tool, so the canvas pans instead. */
-    fun onDown(p: Pt, tol: Float): Boolean {
+    /** Keeps touches, corners and drag targets inside the sheet / photo so nothing ends up off-page. */
+    private fun clampToPage(p: Pt) = Pt(p.x.coerceIn(0f, drawing.width.toFloat()), p.y.coerceIn(0f, drawing.height.toFloat()))
+
+    private fun anchorPoints(el: Element): List<Pt> = when (el) {
+        is ShapeEl -> el.points
+        is DimensionEl -> listOf(el.a, el.b)
+        is TextEl -> listOf(el.at)
+        is InkEl -> el.points
+        is MarkerEl -> listOf(el.at)
+    }
+
+    fun onDown(raw: Pt, tol: Float): Boolean {
+        val p = clampToPage(raw)
         // Handles and edges of the selected element can be dragged right after drawing, without switching tools.
         val canGrabSelected = tool != Tool.TEXT && !(tool == Tool.CORNERS && corners.isNotEmpty())
         if (canGrabSelected && startSelectedDrag(p, tol)) return true
@@ -426,7 +438,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         return false
     }
 
-    fun onMove(p: Pt, tol: Float) {
+    fun onMove(raw: Pt, tol: Float) {
+        val p = clampToPage(raw)
         if (drag != null) { dragTo(p, tol); return }
         when (tool) {
             Tool.SELECT -> Unit
@@ -441,7 +454,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
-    fun onUp(p: Pt, tol: Float, tap: Boolean) {
+    fun onUp(raw: Pt, tol: Float, tap: Boolean) {
+        val p = clampToPage(raw)
         if (drag != null) {
             if (tap) { cancelDrag(); handleTap(p, tol) } else endDrag()
             return
@@ -542,19 +556,26 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         when (val d = drag) {
             is Drag.Vertex -> {
                 val s = base.elements.firstOrNull { it.id == d.shapeId } as? ShapeEl ?: return
-                val target = snapToVertex(p, tol, excludeId = s.id) ?: p
-                drawing = base.copy(elements = base.elements.map { if (it.id == s.id) moveVertex(s, d.index, target) else it })
+                val target = clampToPage(snapToVertex(p, tol, excludeId = s.id) ?: p)
+                val moved = moveVertex(s, d.index, target)
+                val inPage = moved.copy(points = moved.points.map(::clampToPage))
+                drawing = base.copy(elements = base.elements.map { if (it.id == s.id) inPage else it })
             }
             is Drag.DimEnd -> {
                 val dim = base.elements.firstOrNull { it.id == d.dimId } as? DimensionEl ?: return
                 val fixed = if (d.endA) dim.b else dim.a
-                val moved = Geometry.axisSnap(fixed, snapForDimension(p, tol, excludeId = dim.id))
+                val moved = clampToPage(Geometry.axisSnap(fixed, snapForDimension(p, tol, excludeId = dim.id)))
                 val updated = if (d.endA) dim.copy(a = moved) else dim.copy(b = moved)
                 drawing = base.copy(elements = base.elements.map { if (it.id == dim.id) updated else it })
             }
             is Drag.Move -> {
-                val delta = p - d.start
-                val moved = translate(d.original, delta)
+                // Clamp the shift so the whole element stays on the page instead of sliding off an edge.
+                val pts = anchorPoints(d.original)
+                val raw = p - d.start
+                fun limit(v: Float, lo: Float, hi: Float) = if (lo <= hi) v.coerceIn(lo, hi) else v.coerceIn(hi, lo)
+                val dx = limit(raw.x, -pts.minOf { it.x }, drawing.width - pts.maxOf { it.x })
+                val dy = limit(raw.y, -pts.minOf { it.y }, drawing.height - pts.maxOf { it.y })
+                val moved = translate(d.original, Pt(dx, dy))
                 drawing = base.copy(elements = base.elements.map { if (it.id == moved.id) moved else it })
             }
             null -> Unit
@@ -758,8 +779,9 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             if (hMm > 1) put(1, measurementFromMm(hMm, unit))
         }
         val enriched = shape.copy(edgeSizes = shape.edgeSizes + autoSizes)
-        val cx = (sb[0] + sb[2]) / 2f
-        val cy = (sb[1] + sb[3]) / 2f
+        // Off-centre so gap lines don't run through the inner shape's own width/height labels.
+        val cx = sb[0] + (sb[2] - sb[0]) * 0.25f
+        val cy = sb[1] + (sb[3] - sb[1]) * 0.25f
         val minGap = 6f
         val gaps = buildList<Element> {
             if (sb[1] - hb[1] > minGap) add(DimensionEl(a = Pt(cx, hb[1]), b = Pt(cx, sb[1]), size = measurementFromMm((sb[1] - hb[1]) * scale, unit)))

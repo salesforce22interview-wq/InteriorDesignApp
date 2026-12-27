@@ -65,6 +65,8 @@ class SketchRenderer(private val density: Float) {
         showEditHints: Boolean = false,
     ) {
         drawBackground(canvas, drawing, photo, t)
+        pending.clear()
+        overlays.clear()
         for (el in drawing.elements) {
             val selected = el.id == selection.elementId
             when (el) {
@@ -75,6 +77,90 @@ class SketchRenderer(private val density: Float) {
                 is MarkerEl -> drawMarker(canvas, el, t, selected)
             }
         }
+        placeLabels(canvas)
+        overlays.forEach { it(canvas) }
+        overlays.clear()
+    }
+
+    /** Selection handles and "+" hints, drawn after labels so they are always grabbable. */
+    private val overlays = mutableListOf<(Canvas) -> Unit>()
+
+    /**
+     * Labels are collected while drawing and placed last, so lines never cross them and no label hides another.
+     * [slideX]/[slideY] is the direction a label may move (along its dimension line) to find a free spot.
+     */
+    private class PendingLabel(
+        val text: String, val x: Float, val y: Float, val color: Int, val anchorCenter: Boolean,
+        val small: Boolean, val slideX: Float, val slideY: Float, val maxSlide: Float, val priority: Int,
+    )
+
+    private val pending = mutableListOf<PendingLabel>()
+
+    private fun queueLabel(
+        text: String, x: Float, y: Float, color: Int, anchorCenter: Boolean, small: Boolean = false,
+        slideX: Float = 0f, slideY: Float = 1f, maxSlide: Float = Float.MAX_VALUE, priority: Int = 1,
+    ) {
+        pending += PendingLabel(text, x, y, color, anchorCenter, small, slideX, slideY, maxSlide, priority)
+    }
+
+    private fun labelBox(label: String, x: Float, y: Float, anchorCenter: Boolean, small: Boolean): RectF {
+        text.textSize = if (small) dp(11f) else dp(13f)
+        val w = text.measureText(label)
+        val fm = text.fontMetrics
+        val h = fm.descent - fm.ascent
+        val pad = dp(4f)
+        val left = if (anchorCenter) x - w / 2 - pad else x
+        val top = if (anchorCenter) y - h / 2 - pad / 2 else y
+        return RectF(left, top, left + w + 2 * pad, top + h + pad)
+    }
+
+    private fun placeLabels(canvas: Canvas) {
+        val placed = mutableListOf<RectF>()
+        val margin = dp(2f)
+        fun overlaps(r: RectF) = placed.any { RectF.intersects(it, RectF(r.left - margin, r.top - margin, r.right + margin, r.bottom + margin)) }
+        for (l in pending.sortedBy { it.priority }) {
+            val base = labelBox(l.text, l.x, l.y, l.anchorCenter, l.small)
+            val len = hypot(l.slideX, l.slideY).coerceAtLeast(0.001f)
+            val ux = l.slideX / len
+            val uy = l.slideY / len
+            // Step by the label's own extent along the slide direction so neighbours stop touching.
+            val step = kotlin.math.abs(ux) * base.width() + kotlin.math.abs(uy) * base.height() + dp(3f)
+            val px = -uy
+            val py = ux
+            val pStep = kotlin.math.abs(px) * base.width() + kotlin.math.abs(py) * base.height() + dp(3f)
+            var chosen: RectF? = null
+            val candidates = buildList {
+                add(0f to 0f)
+                for (k in 1..6) {
+                    val d = step * k
+                    if (d <= l.maxSlide) { add(d to 0f); add(-d to 0f) }
+                }
+                for (k in 1..3) { add(0f to pStep * k); add(0f to -pStep * k) }
+            }
+            for ((along, across) in candidates) {
+                val r = RectF(base)
+                r.offset(ux * along + px * across, uy * along + py * across)
+                if (!overlaps(r)) { chosen = r; break }
+            }
+            val box = chosen ?: base
+            placed += box
+            drawLabelAt(canvas, l.text, box, l.color, l.small)
+        }
+        pending.clear()
+    }
+
+    private fun drawLabelAt(canvas: Canvas, label: String, box: RectF, color: Int, small: Boolean) {
+        text.textSize = if (small) dp(11f) else dp(13f)
+        val fm = text.fontMetrics
+        val pad = dp(4f)
+        fill.color = Color.argb(240, 255, 255, 255)
+        canvas.drawRoundRect(box, dp(4f), dp(4f), fill)
+        stroke.color = color
+        stroke.strokeWidth = dp(1f)
+        stroke.pathEffect = null
+        canvas.drawRoundRect(box, dp(4f), dp(4f), stroke)
+        text.color = color
+        canvas.drawText(label, box.left + pad, box.top + pad / 2 - fm.ascent, text)
     }
 
     private fun drawBackground(canvas: Canvas, drawing: Drawing, photo: Bitmap?, t: ViewTransform) {
@@ -146,7 +232,8 @@ class SketchRenderer(private val density: Float) {
             val bb = Geometry.bounds(s.points)
             val x = t.sx(bb[0]) + dp(6f)
             val y = t.sy(bb[1]) + dp(6f)
-            drawLabelBox(canvas, tag, x, y, if (selected) selectedColor else shapeColor, anchorCenter = false, small = true)
+            queueLabel(tag, x, y, if (selected) selectedColor else shapeColor, anchorCenter = false, small = true,
+                slideX = 0f, slideY = 1f, maxSlide = (t.sy(bb[3]) - t.sy(bb[1])).coerceAtLeast(0f), priority = 2)
         }
 
         if (selected) {
@@ -154,10 +241,10 @@ class SketchRenderer(private val density: Float) {
                 for (i in 0 until s.edgeCount) {
                     if (s.edgeSizes.containsKey(i)) continue
                     val (a, b) = s.edge(i)
-                    drawPlusHint(canvas, t.sx((a.x + b.x) / 2), t.sy((a.y + b.y) / 2))
+                    overlays += { c -> drawPlusHint(c, t.sx((a.x + b.x) / 2), t.sy((a.y + b.y) / 2)) }
                 }
             }
-            for (p in s.points) drawHandle(canvas, t.sx(p.x), t.sy(p.y))
+            for (p in s.points) overlays += { c -> drawHandle(c, t.sx(p.x), t.sy(p.y)) }
         }
     }
 
@@ -182,7 +269,8 @@ class SketchRenderer(private val density: Float) {
         canvas.drawLine(ax + nx * gap, ay + ny * gap, ax + nx * (off + gap), ay + ny * (off + gap), stroke)
         canvas.drawLine(bx + nx * gap, by + ny * gap, bx + nx * (off + gap), by + ny * (off + gap), stroke)
         drawArrowLine(canvas, ax + nx * off, ay + ny * off, bx + nx * off, by + ny * off)
-        drawLabelBox(canvas, label, (ax + bx) / 2 + nx * off, (ay + by) / 2 + ny * off, dimColor, anchorCenter = true)
+        queueLabel(label, (ax + bx) / 2 + nx * off, (ay + by) / 2 + ny * off, dimColor, anchorCenter = true,
+            slideX = bx - ax, slideY = by - ay, maxSlide = hypot(bx - ax, by - ay) / 2f)
     }
 
     private fun drawDimension(canvas: Canvas, d: DimensionEl, t: ViewTransform, selected: Boolean) {
@@ -198,18 +286,18 @@ class SketchRenderer(private val density: Float) {
         canvas.drawLine(ax - nx, ay - ny, ax + nx, ay + ny, stroke)
         canvas.drawLine(bx - nx, by - ny, bx + nx, by + ny, stroke)
         drawArrowLine(canvas, ax, ay, bx, by, color)
-        drawLabelBox(canvas, d.size?.display() ?: "?", (ax + bx) / 2, (ay + by) / 2, color, anchorCenter = true)
+        queueLabel(d.size?.display() ?: "?", (ax + bx) / 2, (ay + by) / 2, color, anchorCenter = true,
+            slideX = bx - ax, slideY = by - ay, maxSlide = len / 2f)
         if (selected) {
-            drawHandle(canvas, ax, ay)
-            drawHandle(canvas, bx, by)
+            overlays += { c -> drawHandle(c, ax, ay) }
+            overlays += { c -> drawHandle(c, bx, by) }
         }
     }
 
     private fun drawText(canvas: Canvas, el: TextEl, t: ViewTransform, selected: Boolean) {
-        drawLabelBox(
-            canvas, el.text, t.sx(el.at.x), t.sy(el.at.y),
-            if (selected) selectedColor else Color.parseColor("#212529"), anchorCenter = true,
-        )
+        // User-placed notes stay where they were put; other labels move around them.
+        queueLabel(el.text, t.sx(el.at.x), t.sy(el.at.y), if (selected) selectedColor else Color.parseColor("#212529"),
+            anchorCenter = true, maxSlide = 0f, priority = 0)
     }
 
     private fun drawMarker(canvas: Canvas, m: MarkerEl, t: ViewTransform, selected: Boolean) {
@@ -233,7 +321,7 @@ class SketchRenderer(private val density: Float) {
         val fm = text.fontMetrics
         canvas.drawText(m.kind.code, cx - tw / 2, cy - (fm.ascent + fm.descent) / 2, text)
         if (m.note.isNotBlank()) {
-            drawLabelBox(canvas, m.note, cx, cy + r + dp(12f), bg, anchorCenter = true, small = true)
+            queueLabel(m.note, cx, cy + r + dp(12f), bg, anchorCenter = true, small = true, slideX = 0f, slideY = 1f, priority = 2)
         }
     }
 
@@ -261,33 +349,6 @@ class SketchRenderer(private val density: Float) {
             path.close()
             canvas.drawPath(path, fill)
         }
-    }
-
-    private fun drawLabelBox(
-        canvas: Canvas,
-        label: String,
-        x: Float,
-        y: Float,
-        color: Int,
-        anchorCenter: Boolean,
-        small: Boolean = false,
-    ) {
-        text.textSize = if (small) dp(11f) else dp(13f)
-        val w = text.measureText(label)
-        val fm = text.fontMetrics
-        val h = fm.descent - fm.ascent
-        val pad = dp(4f)
-        val left = if (anchorCenter) x - w / 2 - pad else x
-        val top = if (anchorCenter) y - h / 2 - pad / 2 else y
-        val box = RectF(left, top, left + w + 2 * pad, top + h + pad)
-        fill.color = Color.argb(235, 255, 255, 255)
-        canvas.drawRoundRect(box, dp(4f), dp(4f), fill)
-        stroke.color = color
-        stroke.strokeWidth = dp(1f)
-        stroke.pathEffect = null
-        canvas.drawRoundRect(box, dp(4f), dp(4f), stroke)
-        text.color = color
-        canvas.drawText(label, box.left + pad, box.top + pad / 2 - fm.ascent, text)
     }
 
     private fun drawHandle(canvas: Canvas, x: Float, y: Float) {

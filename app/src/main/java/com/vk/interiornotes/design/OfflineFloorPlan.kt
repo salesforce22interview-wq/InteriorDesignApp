@@ -126,15 +126,16 @@ object OfflineFloorPlan {
             val sidePx = if (horiz) b[2] - b[0] else b[3] - b[1]
             val minPx = max(mask.minT * 2, (450f / k).toInt())
             val maxPx = max(minPx, min((sidePx * 0.75f).toInt(), (2600f / k).toInt()))
-            val gaps = PlanVision.findGaps(mask, b, side, minPx, maxPx).map { gap ->
+            val gaps = PlanVision.findGaps(mask, b, side, minPx, maxPx).mapNotNull { gap ->
                 val widthMm = gap.length * k
                 val type = when {
                     PlanVision.hasSwing(mask, b, gap) -> "door"
                     PlanVision.glassShare(mask, b, gap) >= 0.3f -> "window"
+                    mask.brochure -> if (widthMm >= 600f) "door" else null
                     PlanVision.hasWindowLines(mask, b, gap) -> "window"
                     widthMm in 600f..1100f -> "door"
                     else -> "window"
-                }
+                } ?: return@mapNotNull null
                 FloorPlan.PlanOpening(type = type, side = side, offsetMm = gap.start * k, widthMm = widthMm)
             }
             val glass = PlanVision.glassRuns(mask, b, side, max(mask.minT * 3, (300f / k).toInt())).map { g ->

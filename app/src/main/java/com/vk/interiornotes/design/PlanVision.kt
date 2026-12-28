@@ -21,6 +21,8 @@ object PlanVision {
         val w: Int, val h: Int, val dark: BooleanArray, val ink: BooleanArray = dark,
         /** Window glass: the blue-tinted strips coloured brochures draw inside the wall. */
         val glass: BooleanArray = BooleanArray(w * h),
+        /** A coloured brochure (grey walls, glass windows): a wall gap without glass is a door, not a window. */
+        val brochure: Boolean = false,
     ) {
         val minT = max(3, (max(w, h) * 0.0025f).roundToInt())
         val maxT = max(minT + 2, (max(w, h) * 0.035f).roundToInt())
@@ -112,6 +114,7 @@ object PlanVision {
                     BooleanArray(n) { lum[it] < darkT && (!greyWalls || chroma[it] < GREY) },
                     BooleanArray(n) { lum[it] < inkT },
                     if (greyWalls) BooleanArray(n) { blue[it] >= 18 && lum[it] in 70..225 } else BooleanArray(n),
+                    brochure = greyWalls,
                 )
             }
 

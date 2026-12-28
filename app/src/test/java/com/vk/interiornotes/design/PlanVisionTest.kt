@@ -77,6 +77,25 @@ class PlanVisionTest {
         assertEquals(372f * 3251.2f / 320f, r.widthMm, 40f)
     }
 
+    @Test fun readsMessyAiAnswers() {
+        val bare = FloorPlan.parse("""Here you go: [{"name":"Bedroom","widthMm":"3251 mm","depthMm":3048,"estimated":"false",
+            "box_2d":{"ymin":100,"xmin":90,"ymax":300,"xmax":220},"openings":[{"type":"door","side":"Right","widthMm":"900mm","box_2d":[[1,2],[3,4]]}]}]""")
+        val r = bare.rooms.single()
+        assertEquals(3251f, r.widthMm, 0.1f)
+        assertEquals(listOf(100f, 90f, 300f, 220f), r.box)
+        assertEquals("right", r.openings.single().side)
+        assertEquals(900f, r.openings.single().widthMm, 0.1f)
+        assertEquals(listOf(1f, 2f, 3f, 4f), r.openings.single().box)
+
+        val cut = FloorPlan.parse("""{"rooms":[{"name":"Kitchen","widthMm":2845,"depthMm":2845,"openings":[]},{"name":"Living","widthMm":32""")
+        assertEquals(listOf("Kitchen"), cut.rooms.map { it.name })
+
+        val nulls = FloorPlan.parse("""```json
+{"rooms":[{"name":"Toilet","widthMm":null,"printed":null,"box_2d":null}]}
+```""")
+        assertEquals("Toilet", nulls.rooms.single().name)
+    }
+
     @Test fun parsesCommonPrintedFormats() {
         fun p(s: String): Pair<Float, Float> = FloorPlan.parsePrinted(s).also { assertNotNull(s, it) }!!
         assertEquals(3251.2f, p("10'8\" X 10'0\"").first, 0.5f)

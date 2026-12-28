@@ -11,6 +11,11 @@ import com.vk.interiornotes.sketch.ShapeEl
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -167,7 +172,85 @@ Reply only with JSON: {"rooms":[...]}
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
-    fun parse(answer: String): Result = json.decodeFromString(Result.serializer(), answer)
+    /**
+     * Reads the AI's answer leniently: {"rooms":[...]} or a bare list, numbers written as "900 mm", boxes as
+     * objects, extra text around the JSON, and answers cut off part-way (the complete rooms are kept).
+     */
+    fun parse(answer: String): Result {
+        val start = answer.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) throw IllegalArgumentException("The AI answer had no room list. Please try again.")
+        val text = answer.substring(start).trim()
+        val root = runCatching { json.parseToJsonElement(text) }.getOrNull()
+            ?: closeTruncated(text)
+            ?: throw IllegalArgumentException("Could not understand the AI answer. Please try again.")
+        val list = when (root) {
+            is JsonArray -> root
+            is JsonObject -> root["rooms"] as? JsonArray ?: root.values.firstOrNull { it is JsonArray } as? JsonArray
+            else -> null
+        } ?: return Result()
+        return Result(list.mapNotNull { (it as? JsonObject)?.let(::room) })
+    }
+
+    private fun closeTruncated(t: String): JsonElement? {
+        var i = t.length
+        repeat(400) {
+            i = t.lastIndexOf('}', i - 1)
+            if (i < 0) return null
+            val prefix = t.substring(0, i + 1)
+            val closers = ArrayDeque<Char>()
+            var inString = false
+            var escaped = false
+            for (c in prefix) {
+                if (inString) {
+                    if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') inString = false
+                    continue
+                }
+                when (c) {
+                    '"' -> inString = true
+                    '{' -> closers.addLast('}')
+                    '[' -> closers.addLast(']')
+                    '}', ']' -> closers.removeLastOrNull()
+                }
+            }
+            if (!inString) runCatching { return json.parseToJsonElement(prefix + closers.reversed().joinToString("")) }
+        }
+        return null
+    }
+
+    private fun JsonObject.str(vararg keys: String): String =
+        keys.firstNotNullOfOrNull { (this[it] as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }.orEmpty()
+
+    private fun JsonObject.num(vararg keys: String): Float =
+        Regex("""-?\d+(?:\.\d+)?""").find(str(*keys))?.value?.toFloatOrNull() ?: 0f
+
+    private fun JsonObject.box(vararg keys: String): List<Float> {
+        val e = keys.firstNotNullOfOrNull { this[it] } ?: return emptyList()
+        val nums = when (e) {
+            is JsonArray -> e.flatMap { v -> if (v is JsonArray) v.toList() else listOf(v) }
+                .map { (it as? JsonPrimitive)?.content?.toFloatOrNull() ?: return emptyList() }
+            is JsonObject -> listOf("ymin", "xmin", "ymax", "xmax").map { k -> e.num(k) }
+            else -> emptyList()
+        }
+        return if (nums.size >= 4) nums.take(4) else emptyList()
+    }
+
+    private fun room(o: JsonObject) = Room(
+        name = o.str("name", "room"),
+        widthMm = o.num("widthMm", "width_mm", "width"),
+        depthMm = o.num("depthMm", "depth_mm", "depth", "lengthMm", "length"),
+        printed = o.str("printed", "size"),
+        estimated = o.str("estimated").equals("true", true),
+        box = o.box("box_2d", "box", "box2d"),
+        openings = (o["openings"] as? JsonArray).orEmpty().mapNotNull { e ->
+            (e as? JsonObject)?.let { p ->
+                PlanOpening(
+                    type = p.str("type"), side = p.str("side", "wall").lowercase(),
+                    offsetMm = p.num("offsetMm", "offset_mm", "offset"), widthMm = p.num("widthMm", "width_mm", "width"),
+                    box = p.box("box_2d", "box", "box2d"),
+                )
+            }
+        },
+    )
 
     fun measurement(mm: Float, unit: LengthUnit): Measurement = when (unit) {
         LengthUnit.FT_IN -> {

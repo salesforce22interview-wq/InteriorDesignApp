@@ -13,7 +13,8 @@ import kotlin.math.roundToInt
  */
 object PlanVision {
 
-    class Mask(val w: Int, val h: Int, val dark: BooleanArray) {
+    /** [dark]: wall-dark pixels; [ink]: any drawn line, including the lighter grey of door arcs. */
+    class Mask(val w: Int, val h: Int, val dark: BooleanArray, val ink: BooleanArray = dark) {
         val minT = max(3, (max(w, h) * 0.0025f).roundToInt())
         val maxT = max(minT + 2, (max(w, h) * 0.035f).roundToInt())
         private val hRun = IntArray(w * h)
@@ -56,11 +57,13 @@ object PlanVision {
         }
 
         companion object {
-            fun fromArgb(w: Int, h: Int, argb: IntArray): Mask = Mask(w, h, BooleanArray(w * h) {
-                val c = argb[it]
-                val lum = 0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
-                lum < 110f
-            })
+            fun fromArgb(w: Int, h: Int, argb: IntArray): Mask {
+                val lum = FloatArray(w * h) {
+                    val c = argb[it]
+                    0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+                }
+                return Mask(w, h, BooleanArray(w * h) { lum[it] < 110f }, BooleanArray(w * h) { lum[it] < 175f })
+            }
         }
     }
 
@@ -133,6 +136,63 @@ object PlanVision {
     data class Placed(val side: String, val start: Float, val length: Float)
 
     private fun horizontalSide(side: String) = side == "top" || side == "bottom"
+
+    /** Share of [side] of [room] that has a wall line behind it (doors make gaps; an open side has almost none). */
+    fun sideCover(m: Mask, room: FloatArray, side: String): Float {
+        val (x0, y0, x1, y1) = room
+        val lo = (if (horizontalSide(side)) x0 else y0).toInt()
+        val hi = (if (horizontalSide(side)) x1 else y1).toInt()
+        if (hi - lo < 4) return 0f
+        var c = 0
+        for (t in lo until hi) if (wallAt(m, room, side, t)) c++
+        return c.toFloat() / (hi - lo)
+    }
+
+    /**
+     * True when a door swing arc (a quarter circle with the opening's width as radius, hinged at either end of the
+     * gap, opening to either side of the wall) is drawn at [p]. Windows have no arc.
+     */
+    fun hasSwing(m: Mask, room: FloatArray, p: Placed): Boolean {
+        val (x0, y0, x1, y1) = room
+        val horiz = horizontalSide(p.side)
+        val r = p.length
+        if (r < 8f) return false
+        val face = when (p.side) { "top" -> y0; "bottom" -> y1; "left" -> x0; else -> x1 }
+        val a = (if (horiz) x0 else y0) + p.start
+        val b = a + r
+        fun ink(x: Float, y: Float): Boolean {
+            val xi = x.roundToInt(); val yi = y.roundToInt()
+            for (dy in -2..2) for (dx in -2..2) {
+                val px = xi + dx; val py = yi + dy
+                if (px in 0 until m.w && py in 0 until m.h && m.ink[py * m.w + px]) return true
+            }
+            return false
+        }
+        for (shift in listOf(0, 1, -1, 2, -2, 3, -3).map { it * m.minT }) for (hinge in listOf(a, b)) for (dir in listOf(1f, -1f)) {
+            val toward = if (hinge == a) 1f else -1f
+            var hits = 0
+            var n = 0
+            var deg = 15
+            while (deg <= 75) {
+                val t = Math.toRadians(deg.toDouble())
+                fun at(radius: Float): Pair<Float, Float> {
+                    val along = hinge + toward * radius * kotlin.math.cos(t).toFloat()
+                    val across = face + shift + dir * radius * kotlin.math.sin(t).toFloat()
+                    return if (horiz) along to across else across to along
+                }
+                fun inkAt(q: Pair<Float, Float>): Boolean {
+                    val px = q.first.roundToInt(); val py = q.second.roundToInt()
+                    return px in 0 until m.w && py in 0 until m.h && m.ink[py * m.w + px]
+                }
+                n++
+                val (x, y) = at(r)
+                if (ink(x, y) && !inkAt(at(r * 0.8f)) && !inkAt(at(r * 1.2f))) hits++
+                deg += 5
+            }
+            if (hits >= n * 0.7f) return true
+        }
+        return false
+    }
 
     /**
      * A door from its hinge ([hx], [hy]) and latch ([lx], [ly]) points: the gap runs between them, so its direction

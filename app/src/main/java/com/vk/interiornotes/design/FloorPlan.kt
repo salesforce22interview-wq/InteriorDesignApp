@@ -48,6 +48,8 @@ object FloorPlan {
         val estimated: Boolean = false,
         @SerialName("box_2d") val box: List<Float> = emptyList(),
         val openings: List<PlanOpening> = emptyList(),
+        /** Sides ("top", "right", "bottom", "left") with no wall, open to the next space. */
+        val openSides: List<String> = emptyList(),
     )
 
     @Serializable
@@ -74,7 +76,11 @@ List every room or space. For each room return:
 - box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 of the room's whole floor, bounded by the INNER faces of
   the thick wall lines that enclose it. Include wardrobes, niches and the door swing area. Do not stop at the
   furniture, the name label, a dimension line or the edge of a door arc.
-- openings: every door, window and ventilator in the room's walls. For each one:
+- open_sides: the sides ("top", "right", "bottom", "left") that have NO wall at all and open straight into the next
+  space, e.g. a living room open to the dining area. A side with a wall and a door in it is not open. Usually [].
+- openings: every door, window and ventilator in the room's walls. A door has a swing arc (or a sliding leaf) and
+  reaches the floor; a window has no arc and is drawn as thin parallel lines inside the wall. Never call a door with
+  a swing arc a window. For each one:
   - type: "door", "sliding door", "window" or "ventilator"
   - box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 of the gap in the wall line itself (the part of the wall
     the opening replaces), NOT the swing arc
@@ -170,10 +176,22 @@ Reply only with JSON: {"rooms":[...]}
                 } else null
                 val p = byHinge ?: (if (o.box.size >= 4) PlanVision.place(mask, b, norm(o.box, mw, mh)) else null) ?: return@map o
                 val k = if (p.side == "top" || p.side == "bottom") kx else ky
-                o.copy(side = p.side, offsetMm = p.start * k, widthMm = p.length * k)
+                val isDoor = o.type.contains("door", true) || byHinge != null || (mask != null && PlanVision.hasSwing(mask, b, p))
+                val type = if (isDoor && !o.type.contains("door", true)) "door" else o.type
+                o.copy(type = type, side = p.side, offsetMm = p.start * k, widthMm = p.length * k)
+            }
+            val sides = listOf("top", "right", "bottom", "left")
+            val open = if (mask == null) r.openSides else {
+                val cover = sides.associateWith { PlanVision.sideCover(mask, b, it) }
+                val walled = cover.count { it.value >= 0.5f }
+                sides.filter { s ->
+                    val c = cover.getValue(s)
+                    (s in r.openSides && c < 0.4f) || (c < 0.05f && walled == 3)
+                }
             }
             r.copy(
-                openings = openings,
+                openSides = open,
+                openings = openings.filter { it.side !in open },
                 box = listOf(b[1] / mh * 1000f, b[0] / mw * 1000f, b[3] / mh * 1000f, b[2] / mw * 1000f),
             )
         }
@@ -261,6 +279,11 @@ Reply only with JSON: {"rooms":[...]}
         printed = o.str("printed", "size"),
         estimated = o.str("estimated").equals("true", true),
         box = o.box("box_2d", "box", "box2d"),
+        openSides = when (val e = o["open_sides"] ?: o["openSides"]) {
+            is JsonArray -> e.mapNotNull { (it as? JsonPrimitive)?.content?.lowercase()?.trim() }
+            is JsonPrimitive -> e.content.lowercase().split(',', ' ').map { it.trim() }
+            else -> emptyList()
+        }.filter { it in setOf("top", "right", "bottom", "left") }.distinct(),
         openings = (o["openings"] as? JsonArray).orEmpty().mapNotNull { e ->
             (e as? JsonObject)?.let { p ->
                 PlanOpening(
@@ -308,6 +331,16 @@ Reply only with JSON: {"rooms":[...]}
         return ka.isNotEmpty() && kb.isNotEmpty() && (ka == kb || ka.contains(kb) || kb.contains(ka))
     }
 
+    private fun wallFor(side: String): Wall? = when (side.lowercase().trim()) {
+        "top" -> Wall.BACK
+        "bottom" -> Wall.FRONT
+        "left" -> Wall.LEFT
+        "right" -> Wall.RIGHT
+        else -> null
+    }
+
+    fun openWalls(r: Room): Set<Wall> = r.openSides.mapNotNull(::wallFor).toSet()
+
     /** The plan's doors and windows as 3D openings on the room's walls, with standard heights and sills. */
     fun openings(r: Room): List<Opening> = r.openings.mapNotNull { o ->
         val kind = when {
@@ -315,13 +348,7 @@ Reply only with JSON: {"rooms":[...]}
             o.type.contains("window", true) || o.type.contains("vent", true) -> OpeningKind.WINDOW
             else -> return@mapNotNull null
         }
-        val wall = when (o.side.lowercase().trim()) {
-            "top" -> Wall.BACK
-            "bottom" -> Wall.FRONT
-            "left" -> Wall.LEFT
-            "right" -> Wall.RIGHT
-            else -> return@mapNotNull null
-        }
+        val wall = wallFor(o.side) ?: return@mapNotNull null
         val wl = if (wall.alongX) r.widthMm else r.depthMm
         if (wl <= 0f) return@mapNotNull null
         val w = (if (o.widthMm > 0f) o.widthMm else kind.width).coerceIn(450f, wl)
@@ -348,13 +375,20 @@ Reply only with JSON: {"rooms":[...]}
             val current = RoomDesign.fromJson(area.design)
             val sized = if (current == null) RoomDesign(width = r.widthMm, depth = r.depthMm)
             else DesignPlanner.apply(current, listOf(DesignCommand(action = "room", roomWidthMm = r.widthMm, roomDepthMm = r.depthMm)), false).design
-            val planOpenings = openings(r)
-            val design = DesignPlanner.clampToRoom(if (planOpenings.isEmpty()) sized else sized.copy(openings = planOpenings))
+            val open = openWalls(r)
+            val planOpenings = openings(r).filter { it.wall !in open }
+            val design = DesignPlanner.clampToRoom(sized.copy(openings = planOpenings, openWalls = open))
             repo.updateArea(area.copy(design = design.toJson()))
 
-            val sketched = SketchSync.wallSketches(repo, id).map { it.wall }.toSet()
+            val before = SketchSync.wallSketches(repo, id)
+            val staleOpenings = before.flatMap { ws ->
+                ws.inner.filter { parseKind(it.label) == null && parseOpening(it.label) != null }.map { it.id }
+            }.toSet() + current?.openings.orEmpty().map { it.id }
+            SketchSync.pushToSketches(repo, id, design, staleOpenings - design.openings.map { it.id }.toSet(), unit)
+
+            val sketched = before.map { it.wall }.toSet()
             for (wall in Wall.entries) {
-                if (wall in sketched) continue
+                if (wall in sketched || wall in open) continue
                 repo.insertRequirement(
                     RequirementEntity(
                         areaId = id, title = SketchSync.titleFor(wall),

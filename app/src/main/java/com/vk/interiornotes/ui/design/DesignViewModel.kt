@@ -188,6 +188,14 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         }
     }
 
+    fun setOpenWalls(open: Set<com.vk.interiornotes.design.Wall>) {
+        val d = design ?: return
+        if (d.openWalls == open) return
+        pushUndo()
+        design = d.copy(openWalls = open, openings = d.openings.filter { it.wall !in open })
+        save()
+    }
+
     fun add(kind: FurnitureKind) = apply(DesignCommand(action = "add", item = kind.name.lowercase()))
 
     fun deleteSelected() {

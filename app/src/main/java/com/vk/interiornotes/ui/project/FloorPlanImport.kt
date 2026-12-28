@@ -156,12 +156,15 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                                             doors.takeIf { it > 0 }?.let { "$it door${if (it > 1) "s" else ""}" },
                                             windows.takeIf { it > 0 }?.let { "$it window${if (it > 1) "s" else ""}" },
                                         ).joinToString(", ")
+                                        val open = FloorPlan.openWalls(r.original).joinToString(", ") {
+                                            com.vk.interiornotes.design.SketchSync.titleFor(it).substringBefore(" (")
+                                        }.let { if (it.isEmpty()) "" else "open: $it" }
                                         Text(
-                                            listOf(if (r.original.estimated) "est." else r.original.printed, openings)
+                                            listOf(if (r.original.estimated) "est." else r.original.printed, openings, open)
                                                 .filter { it.isNotBlank() }.joinToString("\n"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 3,
+                                            maxLines = 4,
                                         )
                                     }
                                 }

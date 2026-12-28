@@ -117,6 +117,8 @@ data class RoomDesign(
     val height: Float = 2900f,
     val items: List<DesignItem> = emptyList(),
     val openings: List<Opening> = emptyList(),
+    /** Sides with no wall, open to the next space (e.g. a living room open to the dining area). */
+    val openWalls: Set<Wall> = emptySet(),
 ) {
     fun wallLength(w: Wall): Float = if (w.alongX) width else depth
 

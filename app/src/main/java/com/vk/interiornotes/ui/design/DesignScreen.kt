@@ -99,6 +99,7 @@ import com.vk.interiornotes.design.DesignRenderer
 import com.vk.interiornotes.design.Finish
 import com.vk.interiornotes.design.FurnitureKind
 import com.vk.interiornotes.design.Wall
+import com.vk.interiornotes.design.SketchSync
 import com.vk.interiornotes.design.formatLen
 import kotlin.math.roundToInt
 
@@ -509,9 +510,10 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
         }
     }
     if (roomDialog) vm.design?.let { d ->
-        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, onDismiss = { roomDialog = false },
-            onUseMeasured = { roomDialog = false; vm.useSiteMeasurements() }) { w, dep, h ->
+        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, d.openWalls, onDismiss = { roomDialog = false },
+            onUseMeasured = { roomDialog = false; vm.useSiteMeasurements() }) { w, dep, h, open ->
             roomDialog = false
+            vm.setOpenWalls(open)
             vm.apply(DesignCommand(action = "room", roomWidthMm = w, roomDepthMm = dep, roomHeightMm = h))
         }
     }
@@ -615,11 +617,12 @@ private fun ItemDialog(
 
 @Composable
 private fun RoomSizeDialog(
-    w: Float, d: Float, h: Float, feet: Boolean,
+    w: Float, d: Float, h: Float, feet: Boolean, openWalls: Set<Wall>,
     onDismiss: () -> Unit,
     onUseMeasured: () -> Unit,
-    onSave: (Float?, Float?, Float?) -> Unit,
+    onSave: (Float?, Float?, Float?, Set<Wall>) -> Unit,
 ) {
+    var open by remember { mutableStateOf(openWalls) }
     var width by remember { mutableStateOf(toField(w, feet)) }
     var depth by remember { mutableStateOf(toField(d, feet)) }
     var height by remember { mutableStateOf(toField(h, feet)) }
@@ -637,9 +640,16 @@ private fun RoomSizeDialog(
                 OutlinedTextField(width, { width = it }, label = { Text("Length – Wall A / C ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(depth, { depth = it }, label = { Text("Width – Wall B / D ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(height, { height = it }, label = { Text("Ceiling height ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+                Text("Open sides (no wall, e.g. living open to dining):", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    for (wall in listOf(Wall.BACK, Wall.RIGHT, Wall.FRONT, Wall.LEFT)) {
+                        androidx.compose.material3.Checkbox(wall in open, { on -> open = if (on) open + wall else open - wall })
+                        Text(SketchSync.titleFor(wall).removePrefix("Wall ").substringBefore(" ("), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet)) }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet), open) }) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

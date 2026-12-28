@@ -10,8 +10,17 @@ class PlanVisionTest {
     private val h = 800
 
     /** Two rooms sharing an 8 px wall: A inner 100..420 × 100..400, B inner 428..800 × 100..400. */
-    private fun plan(): PlanVision.Mask {
+    private fun plan(arc: Boolean = false, openRight: Boolean = false): PlanVision.Mask {
         val dark = BooleanArray(w * h)
+        if (arc) {
+            var a = 0.0
+            while (a <= Math.PI / 2) {
+                val x = (420 - 80 * kotlin.math.sin(a)).toInt()
+                val y = (300 + 80 * kotlin.math.cos(a)).toInt()
+                dark[y * w + x] = true
+                a += 0.005
+            }
+        }
         fun fill(x0: Int, y0: Int, x1: Int, y1: Int, on: Boolean = true) {
             for (y in y0 until y1) for (x in x0 until x1) dark[y * w + x] = on
         }
@@ -19,7 +28,7 @@ class PlanVisionTest {
         fill(92, 400, 808, 408)
         fill(92, 92, 100, 408)
         fill(420, 92, 428, 408)
-        fill(800, 92, 808, 408)
+        if (!openRight) fill(800, 92, 808, 408)
         fill(420, 300, 428, 380, on = false)          // door gap in room A's right wall
         fill(200, 400, 320, 408, on = false)          // window in room A's bottom wall
         for (y in 300..330) dark[y * w + 418] = true  // thin door frame / arc line
@@ -81,6 +90,30 @@ class PlanVisionTest {
         val past = r.openings[1]
         assertEquals("bottom", past.side)
         assertEquals(3251.2f, past.offsetMm + past.widthMm, 5f)
+    }
+
+    @Test fun swingArcMakesItADoor() {
+        val room = FloorPlan.Room(
+            name = "Bedroom", printed = "10'8\" X 10'0\"", box = n(100f, 100f, 420f, 400f),
+            openings = listOf(
+                FloorPlan.PlanOpening(type = "window", side = "right", box = n(418f, 300f, 430f, 380f)),
+                FloorPlan.PlanOpening(type = "window", side = "bottom", box = n(195f, 398f, 325f, 410f)),
+            ),
+        )
+        val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), plan(arc = true), 1000f, 800f).rooms.single()
+        assertEquals("door", r.openings[0].type)
+        assertEquals("window", r.openings[1].type)
+    }
+
+    @Test fun sideWithNoWallIsOpen() {
+        val asked = FloorPlan.Room(name = "Living", printed = "12'2\" X 9'10\"", box = n(428f, 100f, 800f, 400f), openSides = listOf("right"))
+        val silent = asked.copy(openSides = emptyList())
+        val walled = asked.copy(openSides = listOf("left"))
+        val m = plan(openRight = true)
+        assertEquals(listOf("right"), FloorPlan.refine(FloorPlan.Result(listOf(asked)), m, 1000f, 800f).rooms.single().openSides)
+        assertEquals(listOf("right"), FloorPlan.refine(FloorPlan.Result(listOf(silent)), m, 1000f, 800f).rooms.single().openSides)
+        assertEquals(emptyList<String>(), FloorPlan.refine(FloorPlan.Result(listOf(walled)), plan(), 1000f, 800f).rooms.single().openSides)
+        assertEquals(setOf(Wall.RIGHT), FloorPlan.openWalls(FloorPlan.refine(FloorPlan.Result(listOf(asked)), m, 1000f, 800f).rooms.single()))
     }
 
     @Test fun printedSizeFollowsTheDrawnShape() {

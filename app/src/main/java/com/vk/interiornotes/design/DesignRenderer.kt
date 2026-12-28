@@ -90,6 +90,10 @@ class DesignRenderer(private val density: Float) {
         val wallLabels = mutableListOf<Pair<String, PointF>>()
         for ((n, corners, wall) in walls) {
             if (!v.visible(n[0], n[1], n[2])) continue
+            if (wall in d.openWalls) {
+                wallLabels += "${wall.label}: open" to v.pt((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2, 0f)
+                continue
+            }
             fill.color = shade(wallColor, n)
             canvas.drawPath(poly(v, corners), fill)
             stroke.color = Color.argb(120, 92, 75, 59); stroke.strokeWidth = dp(1f)
@@ -538,8 +542,20 @@ class DesignRenderer(private val density: Float) {
         val room = RectF(v.sx(0f), v.sy(0f), v.sx(d.width), v.sy(d.depth))
         fill.color = Color.parseColor("#F4EEE6")
         canvas.drawRect(room, fill)
-        stroke.pathEffect = null; stroke.color = Color.parseColor("#495057"); stroke.strokeWidth = dp(5f)
-        canvas.drawRect(room, stroke)
+        val sides = mapOf(
+            Wall.BACK to floatArrayOf(room.left, room.top, room.right, room.top),
+            Wall.RIGHT to floatArrayOf(room.right, room.top, room.right, room.bottom),
+            Wall.FRONT to floatArrayOf(room.left, room.bottom, room.right, room.bottom),
+            Wall.LEFT to floatArrayOf(room.left, room.top, room.left, room.bottom),
+        )
+        for ((wall, s) in sides) {
+            val open = wall in d.openWalls
+            stroke.color = Color.parseColor(if (open) "#ADB5BD" else "#495057")
+            stroke.strokeWidth = dp(if (open) 1.5f else 5f)
+            stroke.pathEffect = if (open) DashPathEffect(floatArrayOf(dp(6f), dp(4f)), 0f) else null
+            canvas.drawLine(s[0], s[1], s[2], s[3], stroke)
+        }
+        stroke.pathEffect = null
 
         val placed = mutableListOf<RectF>()
         // Room dimensions outside the walls.

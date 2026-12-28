@@ -7,19 +7,43 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 
 /**
- * Downloads the latest debug APK from GitHub Releases and launches Android's package installer directly,
- * so new builds can be installed in one tap from inside the app.
+ * Checks GitHub Releases for a newer debug APK; if already up to date, reports so without downloading.
+ * Otherwise downloads the APK and launches Android's package installer directly.
  */
 object AppUpdater {
+    private const val RELEASE_API =
+        "https://api.github.com/repos/salesforce22interview-wq/InteriorDesignApp/releases/tags/latest"
     private const val APK_URL =
         "https://github.com/salesforce22interview-wq/InteriorDesignApp/releases/download/latest/Inteqo-debug.apk"
+    private const val PREF_NAME = "app_updater"
+    private const val KEY_INSTALLED_TAG = "installed_updated_at"
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     suspend fun downloadAndInstall(context: Context): Result<String> = runCatching {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val remoteUpdatedAt = withContext(Dispatchers.IO) { fetchLatestAssetUpdatedAt() }
+        if (remoteUpdatedAt != null) {
+            val saved = sp.getString(KEY_INSTALLED_TAG, null)
+            val remoteMs = runCatching { Instant.parse(remoteUpdatedAt).toEpochMilli() }.getOrNull()
+            val installedMs = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            }.getOrDefault(0L)
+            if (saved == remoteUpdatedAt || (remoteMs != null && installedMs > remoteMs)) {
+                return@runCatching "You're already on the latest version."
+            }
+        }
+
         if (!context.packageManager.canRequestPackageInstalls()) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -36,6 +60,8 @@ object AppUpdater {
             out
         }
 
+        if (remoteUpdatedAt != null) sp.edit().putString(KEY_INSTALLED_TAG, remoteUpdatedAt).apply()
+
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
         val install = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -44,6 +70,27 @@ object AppUpdater {
         context.startActivity(install)
         "Installer opened."
     }
+
+    private fun fetchLatestAssetUpdatedAt(): String? = runCatching {
+        val conn = (URL(RELEASE_API).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (conn.responseCode != 200) return@runCatching null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val root = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching null
+            val assets = root["assets"] as? JsonArray ?: return@runCatching null
+            val apk = assets.firstNotNullOfOrNull { el ->
+                val obj = el as? JsonObject ?: return@firstNotNullOfOrNull null
+                if (obj["name"]?.jsonPrimitive?.content == "Inteqo-debug.apk") obj else null
+            } ?: return@runCatching null
+            apk["updated_at"]?.jsonPrimitive?.content
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
 
     private fun downloadFollowRedirects(startUrl: String, out: File) {
         var url = startUrl

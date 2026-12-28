@@ -158,7 +158,7 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                     if (updateBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
                     else IconButton(onClick = {
                         updateBusy = true
-                        Toast.makeText(context, "Downloading latest build…", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Checking for updates…", Toast.LENGTH_SHORT).show()
                         scope.launch {
                             val res = AppUpdater.downloadAndInstall(context)
                             updateBusy = false

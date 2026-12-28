@@ -80,6 +80,7 @@ import com.vk.interiornotes.data.ProjectWithCount
 import com.vk.interiornotes.ui.common.ConfirmDialog
 import com.vk.interiornotes.ui.common.EmptyState
 import com.vk.interiornotes.ui.common.StatusBadge
+import com.vk.interiornotes.util.AppUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +107,7 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     var deleting by remember { mutableStateOf<ProjectWithCount?>(null) }
     var showBackup by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
+    var updateBusy by remember { mutableStateOf(false) }
 
     val createBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -153,6 +155,17 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                     }
                 },
                 actions = {
+                    if (updateBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
+                    else IconButton(onClick = {
+                        updateBusy = true
+                        Toast.makeText(context, "Downloading latest build…", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val res = AppUpdater.downloadAndInstall(context)
+                            updateBusy = false
+                            res.onSuccess { msg -> if (msg != "Installer opened.") Toast.makeText(context, msg, Toast.LENGTH_LONG).show() }
+                                .onFailure { Toast.makeText(context, "Update failed: ${it.message}", Toast.LENGTH_LONG).show() }
+                        }
+                    }) { Icon(Icons.Default.CloudDownload, "Update app") }
                     if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
                     else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
                     IconButton(onClick = onBranding) {

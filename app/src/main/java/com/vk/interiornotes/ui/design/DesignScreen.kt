@@ -206,7 +206,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
                 design?.let {
-                    Text("${formatLen(it.width, vm.feet)} × ${formatLen(it.depth, vm.feet)} × ${formatLen(it.height, vm.feet)}",
+                    Text("L ${formatLen(it.width, vm.feet)} × W ${formatLen(it.depth, vm.feet)}, ceiling ${formatLen(it.height, vm.feet)}",
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -630,11 +630,12 @@ private fun RoomSizeDialog(
         title = { Text("Room size") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("From the floor plan or the walls measured in this room. Width runs along the back wall.",
+                Text("The floor size from the plan or the walls measured in this room. Length runs along Wall A (and C), " +
+                    "width along Wall B (and D).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onUseMeasured) { Text("Use site measurements") }
-                OutlinedTextField(width, { width = it }, label = { Text("Width ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(depth, { depth = it }, label = { Text("Depth ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(width, { width = it }, label = { Text("Length – Wall A / C ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(depth, { depth = it }, label = { Text("Width – Wall B / D ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(height, { height = it }, label = { Text("Ceiling height ($unit)") }, singleLine = true, keyboardOptions = num, modifier = Modifier.fillMaxWidth())
             }
         },

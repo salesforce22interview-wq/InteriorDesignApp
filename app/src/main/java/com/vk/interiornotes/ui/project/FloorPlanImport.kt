@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.design.FloorPlan
+import com.vk.interiornotes.design.PlanVision
 import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.util.GeminiClient
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +84,8 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                 runCatching {
                     val imported = container.photos.import(uri, maxSide = 2400) ?: error("Could not read that image")
                     val jpeg = GeminiClient.jpegForUpload(imported.path, maxSide = 2000) ?: error("Could not read that image")
-                    val plan = FloorPlan.parse(container.gemini.generate(FloorPlan.PROMPT, image = jpeg, fast = false, timeoutMs = 120_000))
+                    val read = FloorPlan.parse(container.gemini.generate(FloorPlan.PROMPT, image = jpeg, fast = false, timeoutMs = 120_000))
+                    val plan = runCatching { FloorPlan.refine(read, PlanVision.load(imported.path), imported.width.toFloat(), imported.height.toFloat()) }.getOrDefault(read)
                     Triple(imported.path, imported.width, imported.height) to plan
                 }
             }
@@ -129,7 +131,8 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Check the names and sizes (width × depth in $unitLabel). Rooms with the same name are updated; " +
+                        "Check the names and floor sizes in $unitLabel. Length runs left to right on the plan (walls A and C), " +
+                            "width runs top to bottom (walls B and D). Rooms with the same name are updated; " +
                             "the others are added. Sizes marked \"est.\" were not printed on the plan.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -144,9 +147,9 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                         val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                                         OutlinedTextField(r.width, { r.width = it }, singleLine = true, keyboardOptions = num,
-                                            label = { Text("W") }, modifier = Modifier.width(90.dp), textStyle = MaterialTheme.typography.bodyMedium)
+                                            label = { Text("L ↔") }, modifier = Modifier.width(90.dp), textStyle = MaterialTheme.typography.bodyMedium)
                                         OutlinedTextField(r.depth, { r.depth = it }, singleLine = true, keyboardOptions = num,
-                                            label = { Text("D") }, modifier = Modifier.width(90.dp), textStyle = MaterialTheme.typography.bodyMedium)
+                                            label = { Text("W ↕") }, modifier = Modifier.width(90.dp), textStyle = MaterialTheme.typography.bodyMedium)
                                         val doors = r.original.openings.count { it.type.contains("door", true) }
                                         val windows = r.original.openings.size - doors
                                         val openings = listOfNotNull(

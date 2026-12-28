@@ -1,0 +1,89 @@
+package com.vk.interiornotes.design
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+
+class PlanVisionTest {
+
+    private val w = 1000
+    private val h = 800
+
+    /** Two rooms sharing an 8 px wall: A inner 100..420 × 100..400, B inner 428..800 × 100..400. */
+    private fun plan(): PlanVision.Mask {
+        val dark = BooleanArray(w * h)
+        fun fill(x0: Int, y0: Int, x1: Int, y1: Int, on: Boolean = true) {
+            for (y in y0 until y1) for (x in x0 until x1) dark[y * w + x] = on
+        }
+        fill(92, 92, 808, 100)
+        fill(92, 400, 808, 408)
+        fill(92, 92, 100, 408)
+        fill(420, 92, 428, 408)
+        fill(800, 92, 808, 408)
+        fill(420, 300, 428, 380, on = false)          // door gap in room A's right wall
+        fill(200, 400, 320, 408, on = false)          // window in room A's bottom wall
+        for (y in 300..330) dark[y * w + 418] = true  // thin door frame / arc line
+        for (x in 150..300) { dark[200 * w + x] = true; dark[260 * w + x] = true }  // bed outline
+        for (y in 200..260) { dark[y * w + 150] = true; dark[y * w + 300] = true }
+        return PlanVision.Mask(w, h, dark)
+    }
+
+    private fun n(x0: Float, y0: Float, x1: Float, y1: Float) = listOf(y0 / h * 1000, x0 / w * 1000, y1 / h * 1000, x1 / w * 1000)
+
+    @Test fun boxSnapsToWallsNotTheDoorArc() {
+        val b = PlanVision.snapRoom(plan(), floatArrayOf(110f, 105f, 350f, 395f))
+        assertEquals(100f, b[0], 1.5f)
+        assertEquals(100f, b[1], 1.5f)
+        assertEquals(420f, b[2], 1.5f)
+        assertEquals(400f, b[3], 1.5f)
+    }
+
+    @Test fun doorGoesOnTheWallWithTheGap() {
+        val room = FloorPlan.Room(
+            name = "Bedroom", printed = "10'8\" X 10'0\"", widthMm = 3048f, depthMm = 3251f,
+            box = n(110f, 105f, 350f, 395f),
+            openings = listOf(
+                FloorPlan.PlanOpening(type = "door", side = "bottom", offsetMm = 100f, widthMm = 900f, box = n(418f, 300f, 430f, 380f)),
+                FloorPlan.PlanOpening(type = "window", side = "top", box = n(195f, 398f, 325f, 410f)),
+            ),
+        )
+        val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), plan(), 1000f, 800f).rooms.single()
+        assertEquals(3251f, r.widthMm, 1f)
+        assertEquals(3048f, r.depthMm, 1f)
+        val door = r.openings[0]
+        assertEquals("right", door.side)
+        assertEquals(200f * 3048f / 300f, door.offsetMm, 25f)
+        assertEquals(80f * 3048f / 300f, door.widthMm, 25f)
+        val window = r.openings[1]
+        assertEquals("bottom", window.side)
+        assertEquals(100f * 3251f / 320f, window.offsetMm, 25f)
+        assertEquals(120f * 3251f / 320f, window.widthMm, 25f)
+        assertEquals(Wall.RIGHT, FloorPlan.openings(r).first { it.kind == OpeningKind.DOOR }.wall)
+    }
+
+    @Test fun printedSizeFollowsTheDrawnShape() {
+        val room = FloorPlan.Room(name = "Bedroom", printed = "10'0\" X 13'0\"", box = n(100f, 100f, 420f, 400f))
+        val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), null, 1000f, 800f).rooms.single()
+        assertEquals(13 * 304.8f, r.widthMm, 1f)
+        assertEquals(10 * 304.8f, r.depthMm, 1f)
+    }
+
+    @Test fun unprintedRoomIsSizedFromThePlanScale() {
+        val rooms = listOf(
+            FloorPlan.Room(name = "Bedroom", printed = "10'8\" X 10'0\"", box = n(100f, 100f, 420f, 400f)),
+            FloorPlan.Room(name = "Balcony", estimated = true, box = n(428f, 100f, 800f, 400f)),
+        )
+        val r = FloorPlan.refine(FloorPlan.Result(rooms), plan(), 1000f, 800f).rooms[1]
+        assertEquals(372f * 3251.2f / 320f, r.widthMm, 40f)
+    }
+
+    @Test fun parsesCommonPrintedFormats() {
+        fun p(s: String) = assertNotNull(s, FloorPlan.parsePrinted(s))!!
+        assertEquals(3251.2f, p("10'8\" X 10'0\"").first, 0.5f)
+        assertEquals(3048f, p("10'-8\" x 10'").second, 0.5f)
+        assertEquals(3962.4f, p("13’0”X11’0”").first, 0.5f)
+        assertEquals(3250f, p("3.25 x 3.05").first, 0.5f)
+        assertEquals(3050f, p("3250 X 3050").second, 0.5f)
+        assertEquals(3048f, p("10 x 12").first, 0.5f)
+    }
+}

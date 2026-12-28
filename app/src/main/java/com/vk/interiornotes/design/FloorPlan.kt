@@ -11,9 +11,12 @@ import com.vk.interiornotes.sketch.ShapeEl
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** Reads rooms and their printed sizes from a flat's floor plan image (via Gemini) and turns them into project rooms. */
 object FloorPlan {
@@ -25,6 +28,7 @@ object FloorPlan {
         val side: String = "",
         val offsetMm: Float = 0f,
         val widthMm: Float = 0f,
+        @SerialName("box_2d") val box: List<Float> = emptyList(),
     )
 
     @Serializable
@@ -42,30 +46,124 @@ object FloorPlan {
     data class Result(val rooms: List<Room> = emptyList())
 
     val PROMPT = """
-This image is an apartment or house floor plan (builder brochure, CAD print, screenshot or hand drawing).
-List every room or space.
+This image is an apartment or house floor plan: a builder / gated-community brochure (furnished, coloured, room
+labels like BEDROOM 10'8" X 10'0"), a CAD drawing (black walls with dimension chains), a screenshot or a hand sketch.
+How to read it:
+- Walls are the thick dark (or hatched) lines. Thin lines are furniture, tiles, fixtures or dimension lines.
+- A door is a gap in a wall, usually with a straight leaf line from the hinge and a quarter-circle swing arc
+  drawn inside the room it opens into; labels D, D1, MD (main door), FD. Sliding doors are offset thin lines.
+- A window is a run of 2-3 thin parallel lines across the wall thickness; labels W, W1. V = ventilator (small high
+  window, mostly in toilets and kitchens).
+- Room sizes are the clear floor size, wall face to wall face: two numbers only (length and width, no height).
+  The first number usually runs across the page, but the larger number always belongs to the longer side.
 
-For each room return:
+List every room or space. For each room return:
 - name: as written on the plan, e.g. "Master Bedroom", "Kitchen", "Toilet 1", "Balcony"
 - printed: the size text exactly as printed, e.g. 12'0" x 14'6" or 3.65 x 4.42
-- widthMm: the room's horizontal size as drawn on the image, in millimetres
-- depthMm: the room's vertical size as drawn on the image, in millimetres
+- widthMm: the room's size along the image's horizontal axis (left to right), in millimetres
+- depthMm: the room's size along the image's vertical axis (top to bottom), in millimetres
 - estimated: true only if no size is printed and you estimated it from the plan's scale and other rooms
-- box_2d: [ymin, xmin, ymax, xmax] of the room on the image, normalized to 0-1000
-- openings: every door and window in the room's walls, as drawn on the plan (door = gap with a swing arc or
-  leaf, window = thin double/triple line in the wall). For each one:
-  - type: "door" or "window"
-  - side: which side of the room it is on as seen on the image: "top", "right", "bottom" or "left"
+- box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 of the room's whole floor, bounded by the INNER faces of
+  the thick wall lines that enclose it. Include wardrobes, niches and the door swing area. Do not stop at the
+  furniture, the name label, a dimension line or the edge of a door arc.
+- openings: every door, window and ventilator in the room's walls. For each one:
+  - type: "door", "sliding door", "window" or "ventilator"
+  - box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 of the gap in the wall line itself (the part of the wall
+    the opening replaces), NOT the swing arc
+  - side: the room side whose wall has the gap, as seen on the image: "top", "right", "bottom" or "left". This is
+    the wall the hinge and gap are on, not the direction the arc points
   - offsetMm: distance from the room's left corner (for top / bottom sides) or top corner (for left / right
     sides) to the start of the opening, in millimetres, using the room's printed size as the scale
-  - widthMm: clear width of the opening in millimetres (typical door 750-1000, window 900-2400)
+  - widthMm: clear width of the opening in millimetres (typical door 750-1000, window 900-2400, ventilator 450-900)
 
 Convert sizes carefully: 12'6" = 12.5 ft = 3810 mm (1 ft = 304.8 mm, 1 in = 25.4 mm); metres x 1000.
-Match each printed size to the room's drawn proportions so the longer printed side goes on the longer drawn side.
 Skip the outer boundary, staircase, lift and ducts unless they are labelled as rooms.
 
 Reply only with JSON: {"rooms":[...]}
 """.trimIndent()
+
+    /** The two sizes in a printed room size like 10'8" X 10'0", 10'-8"x10', 3.25 x 3.05 m or 3250 x 3050, in mm. */
+    fun parsePrinted(printed: String): Pair<Float, Float>? {
+        val s = printed.lowercase()
+            .replace('’', '\'').replace('‘', '\'').replace('′', '\'').replace('´', '\'')
+            .replace('”', '"').replace('“', '"').replace('″', '"').replace("''", "\"")
+        val parts = s.split(Regex("""\s*(?:x|×|\*|by)\s*""")).filter { p -> p.any { it.isDigit() } }
+        if (parts.size != 2) return null
+        val feetInch = Regex("""(\d+(?:\.\d+)?)\s*'\s*-?\s*(\d+(?:\.\d+)?)?""")
+        val number = Regex("""\d+(?:\.\d+)?""")
+        if (parts.all { feetInch.containsMatchIn(it) }) {
+            val mm = parts.map { p ->
+                val m = feetInch.find(p)!!
+                m.groupValues[1].toFloat() * 304.8f + (m.groupValues[2].toFloatOrNull() ?: 0f) * 25.4f
+            }
+            return mm[0] to mm[1]
+        }
+        val n = parts.map { p -> number.find(p)?.value?.toFloatOrNull() ?: return null }
+        val mm = when {
+            "mm" in s || n.all { it >= 300f } -> n
+            "cm" in s -> n.map { it * 10f }
+            Regex("""\d\s*m\b""").containsMatchIn(s) || (n.all { it < 15f } && s.contains('.')) -> n.map { it * 1000f }
+            n.all { it < 40f } -> n.map { it * 304.8f }
+            else -> return null
+        }
+        return mm[0] to mm[1]
+    }
+
+    private fun norm(b: List<Float>, mw: Float, mh: Float) =
+        floatArrayOf(min(b[1], b[3]) / 1000f * mw, min(b[0], b[2]) / 1000f * mh, max(b[1], b[3]) / 1000f * mw, max(b[0], b[2]) / 1000f * mh)
+
+    /**
+     * Checks the AI's reading against the plan image: room boxes snap to the inner wall faces, each printed size is
+     * put on the side whose drawn length matches it, unprinted rooms are sized from the plan's scale, and doors /
+     * windows go on the wall that actually has the gap. Works without [mask] too (no snapping or gap checks).
+     */
+    fun refine(result: Result, mask: PlanVision.Mask?, imageW: Float, imageH: Float): Result {
+        val mw = mask?.w?.toFloat() ?: imageW
+        val mh = mask?.h?.toFloat() ?: imageH
+        if (mw <= 0f || mh <= 0f) return result
+        val boxes = result.rooms.map { r ->
+            if (r.box.size < 4) null else norm(r.box, mw, mh).let { b -> if (mask != null) PlanVision.snapRoom(mask, b) else b }
+        }
+        val sized = result.rooms.mapIndexed { i, r ->
+            val b = boxes[i] ?: return@mapIndexed r
+            val bw = b[2] - b[0]
+            val bh = b[3] - b[1]
+            if (bw <= 0f || bh <= 0f) return@mapIndexed r
+            val (a, c) = parsePrinted(r.printed) ?: (r.widthMm to r.depthMm).takeIf { it.first > 0f && it.second > 0f } ?: return@mapIndexed r
+            val drawn = ln(bw / bh)
+            val asPrinted = abs(ln(a / c) - drawn)
+            val swapped = abs(ln(c / a) - drawn)
+            val (w, d) = if (asPrinted <= swapped + 0.06f) a to c else c to a
+            r.copy(widthMm = w, depthMm = d)
+        }
+        val scales = sized.mapIndexedNotNull { i, r ->
+            val b = boxes[i] ?: return@mapIndexedNotNull null
+            if (r.estimated || r.widthMm <= 0f || r.depthMm <= 0f) null
+            else sqrt(r.widthMm * r.depthMm / ((b[2] - b[0]) * (b[3] - b[1])))
+        }.sorted()
+        val scale = scales.getOrNull(scales.size / 2)
+
+        val rooms = sized.mapIndexed { i, r0 ->
+            val b = boxes[i] ?: return@mapIndexed r0
+            var r = r0
+            if ((r.estimated || r.widthMm <= 0f || r.depthMm <= 0f) && scale != null) {
+                r = r.copy(widthMm = (b[2] - b[0]) * scale, depthMm = (b[3] - b[1]) * scale, estimated = true)
+            }
+            val kx = if (r.widthMm > 0f) r.widthMm / (b[2] - b[0]) else scale ?: 0f
+            val ky = if (r.depthMm > 0f) r.depthMm / (b[3] - b[1]) else scale ?: 0f
+            val openings = r.openings.map { o ->
+                if (o.box.size < 4 || kx <= 0f || ky <= 0f) return@map o
+                val p = PlanVision.place(mask, b, norm(o.box, mw, mh)) ?: return@map o
+                val k = if (p.side == "top" || p.side == "bottom") kx else ky
+                o.copy(side = p.side, offsetMm = p.start * k, widthMm = p.length * k)
+            }
+            r.copy(
+                openings = openings,
+                box = listOf(b[1] / mh * 1000f, b[0] / mw * 1000f, b[3] / mh * 1000f, b[2] / mw * 1000f),
+            )
+        }
+        return Result(rooms)
+    }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 

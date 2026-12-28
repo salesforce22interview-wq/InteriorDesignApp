@@ -1,0 +1,200 @@
+package com.vk.interiornotes.design
+
+import android.graphics.BitmapFactory
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Pixel checks on a floor plan image: walls are the thick dark lines, so a room box suggested by the AI is snapped
+ * to the inner faces of the walls around it, and each door / window is put on the wall that actually has the gap.
+ * Boxes are `[x0, y0, x1, y1]` in mask pixels.
+ */
+object PlanVision {
+
+    class Mask(val w: Int, val h: Int, val dark: BooleanArray) {
+        val minT = max(3, (max(w, h) * 0.0025f).roundToInt())
+        val maxT = max(minT + 2, (max(w, h) * 0.035f).roundToInt())
+        private val hRun = IntArray(w * h)
+        private val vRun = IntArray(w * h)
+
+        init {
+            for (y in 0 until h) {
+                var x = 0
+                while (x < w) {
+                    if (!dark[y * w + x]) { x++; continue }
+                    var e = x
+                    while (e < w && dark[y * w + e]) e++
+                    for (i in x until e) hRun[y * w + i] = e - x
+                    x = e
+                }
+            }
+            for (x in 0 until w) {
+                var y = 0
+                while (y < h) {
+                    if (!dark[y * w + x]) { y++; continue }
+                    var e = y
+                    while (e < h && dark[e * w + x]) e++
+                    for (i in y until e) vRun[i * w + x] = e - y
+                    y = e
+                }
+            }
+        }
+
+        /** Part of a vertical wall: wall-thick across, and long downwards (not a text stroke). */
+        fun vWall(x: Int, y: Int): Boolean {
+            if (x !in 0 until w || y !in 0 until h) return false
+            val i = y * w + x
+            return hRun[i] in minT..maxT && vRun[i] >= minT * 3
+        }
+
+        fun hWall(x: Int, y: Int): Boolean {
+            if (x !in 0 until w || y !in 0 until h) return false
+            val i = y * w + x
+            return vRun[i] in minT..maxT && hRun[i] >= minT * 3
+        }
+
+        companion object {
+            fun fromArgb(w: Int, h: Int, argb: IntArray): Mask = Mask(w, h, BooleanArray(w * h) {
+                val c = argb[it]
+                val lum = 0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+                lum < 110f
+            })
+        }
+    }
+
+    fun load(path: String, maxSide: Int = 1200): Mask? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        val bm = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val px = IntArray(bm.width * bm.height)
+        bm.getPixels(px, 0, bm.width, 0, 0, bm.width, bm.height)
+        Mask.fromArgb(bm.width, bm.height, px).also { bm.recycle() }
+    }.getOrNull()
+
+    private fun colScore(m: Mask, x: Int, y0: Int, y1: Int): Float {
+        if (y1 <= y0) return 0f
+        var c = 0
+        for (y in y0..y1) if (m.vWall(x, y)) c++
+        return c.toFloat() / (y1 - y0 + 1)
+    }
+
+    private fun rowScore(m: Mask, y: Int, x0: Int, x1: Int): Float {
+        if (x1 <= x0) return 0f
+        var c = 0
+        for (x in x0..x1) if (m.hWall(x, y)) c++
+        return c.toFloat() / (x1 - x0 + 1)
+    }
+
+    /**
+     * Inner face of the wall nearest [edge] within [from]..[to]; [inward] is +1 when the room lies at higher
+     * coordinates. Walls with door gaps still score well; null when no wall line is found.
+     */
+    private fun face(score: (Int) -> Float, edge: Float, from: Int, to: Int, inward: Int): Float? {
+        if (to <= from) return null
+        val s = FloatArray(to - from + 1) { score(from + it) }
+        val best = s.maxOrNull() ?: return null
+        if (best < 0.3f) return null
+        var i = s.indices.filter { s[it] >= best * 0.8f }.minByOrNull { abs(from + it - edge) } ?: return null
+        while (i + inward in s.indices && s[i + inward] >= best * 0.4f) i += inward
+        return from + i + if (inward > 0) 1f else 0f
+    }
+
+    /** [box] snapped to the inner faces of the surrounding walls; sides with no wall line found keep their position. */
+    fun snapRoom(m: Mask, box: FloatArray): FloatArray {
+        var (x0, y0, x1, y1) = box
+        repeat(2) {
+            val bw = x1 - x0
+            val bh = y1 - y0
+            if (bw < 8 || bh < 8) return floatArrayOf(x0, y0, x1, y1)
+            val ya = (y0 + bh * 0.15f).toInt()
+            val yb = (y1 - bh * 0.15f).toInt()
+            val col = { x: Int -> colScore(m, x, ya, yb) }
+            val nx0 = face(col, x0, max(0, (x0 - bw * 0.4f).toInt()), min(m.w - 1, (x0 + bw * 0.25f).toInt()), +1) ?: x0
+            val nx1 = face(col, x1, max(0, (x1 - bw * 0.25f).toInt()), min(m.w - 1, (x1 + bw * 0.4f).toInt()), -1) ?: x1
+            if (nx1 - nx0 in bw * 0.5f..bw * 1.8f) { x0 = nx0; x1 = nx1 }
+
+            val nw = x1 - x0
+            val xa = (x0 + nw * 0.15f).toInt()
+            val xb = (x1 - nw * 0.15f).toInt()
+            val row = { y: Int -> rowScore(m, y, xa, xb) }
+            val ny0 = face(row, y0, max(0, (y0 - bh * 0.4f).toInt()), min(m.h - 1, (y0 + bh * 0.25f).toInt()), +1) ?: y0
+            val ny1 = face(row, y1, max(0, (y1 - bh * 0.25f).toInt()), min(m.h - 1, (y1 + bh * 0.4f).toInt()), -1) ?: y1
+            if (ny1 - ny0 in bh * 0.5f..bh * 1.8f) { y0 = ny0; y1 = ny1 }
+        }
+        return floatArrayOf(x0, y0, x1, y1)
+    }
+
+    /** An opening on one side of a room: [start] from the left / top corner and [length], in pixels. */
+    data class Placed(val side: String, val start: Float, val length: Float)
+
+    private fun horizontalSide(side: String) = side == "top" || side == "bottom"
+
+    /** Is pixel [t] along [side] of [room] covered by the wall (just outside the room's inner face)? */
+    private fun wallAt(m: Mask, room: FloatArray, side: String, t: Int): Boolean {
+        val (x0, y0, x1, y1) = room
+        for (k in 1..m.minT) {
+            val hit = when (side) {
+                "top" -> m.hWall(t, y0.toInt() - k)
+                "bottom" -> m.hWall(t, y1.toInt() + k - 1)
+                "left" -> m.vWall(x0.toInt() - k, t)
+                else -> m.vWall(x1.toInt() + k - 1, t)
+            }
+            if (hit) return true
+        }
+        return false
+    }
+
+    /**
+     * Which side of [room] the opening drawn at [o] is on, and where along it. The wall line runs through the
+     * opening's gap, so the side whose wall is missing there wins; the gap itself gives the exact start and width.
+     */
+    fun place(m: Mask?, room: FloatArray, o: FloatArray): Placed? {
+        val (x0, y0, x1, y1) = room
+        val ow = o[2] - o[0]
+        val oh = o[3] - o[1]
+        val cx = (o[0] + o[2]) / 2
+        val cy = (o[1] + o[3]) / 2
+        val flat = ow >= oh * 1.3f
+        val tall = oh >= ow * 1.3f
+        val sides = buildList {
+            if (!tall) { add("top" to abs(cy - y0)); add("bottom" to abs(cy - y1)) }
+            if (!flat) { add("left" to abs(cx - x0)); add("right" to abs(cx - x1)) }
+        }.filter { (side, d) -> d <= (if (horizontalSide(side)) y1 - y0 else x1 - x0) * 0.35f }
+        if (sides.isEmpty()) return null
+
+        fun span(side: String) = if (horizontalSide(side)) max(o[0], x0) to min(o[2], x1) else max(o[1], y0) to min(o[3], y1)
+
+        fun cover(side: String): Float {
+            if (m == null) return 0f
+            val (s, e) = span(side)
+            if (e - s < 2) return 1f
+            var c = 0; var n = 0
+            for (t in s.toInt()..e.toInt()) { n++; if (wallAt(m, room, side, t)) c++ }
+            return c.toFloat() / n
+        }
+
+        val side = sides.minWithOrNull(compareBy<Pair<String, Float>>({ (cover(it.first) * 4).roundToInt() }, { it.second }))!!.first
+        var (s, e) = span(side)
+        if (e - s < 2) return null
+
+        if (m != null) {
+            val lo = (if (horizontalSide(side)) x0 else y0).toInt()
+            val hi = (if (horizontalSide(side)) x1 else y1).toInt()
+            val mid = ((s + e) / 2).toInt()
+            if (!wallAt(m, room, side, mid)) {
+                var a = mid; var b = mid
+                while (a - 1 >= lo && !wallAt(m, room, side, a - 1)) a--
+                while (b + 1 < hi && !wallAt(m, room, side, b + 1)) b++
+                val gap = (b - a + 1).toFloat()
+                if (gap in (e - s) * 0.5f..(e - s) * 1.6f) { s = a.toFloat(); e = b + 1f }
+            }
+        }
+        val origin = if (horizontalSide(side)) x0 else y0
+        return Placed(side, s - origin, e - s)
+    }
+}

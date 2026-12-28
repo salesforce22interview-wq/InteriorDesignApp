@@ -93,6 +93,28 @@
   .stat { font-size: clamp(30px, 3.6vw, 52px); font-weight: 800; color: var(--brand); }
   video { width: 100%; max-height: 72vh; border-radius: 18px; background: #000; border: 1px solid var(--line); }
   .kbd { border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12px; color: var(--ink); }
+  /* sketch <-> 3D sync demo */
+  .sync { display: grid; grid-template-columns: 1fr auto 1fr; gap: 18px; align-items: center; }
+  .sync svg { width: 100%; height: auto; background: #f4f1ec; border-radius: 14px; display: block; }
+  .sync .arrow { font-size: 34px; color: var(--brand); text-align: center; line-height: 1.1; }
+  .sync .arrow small { display: block; font-size: 12px; color: var(--muted); }
+  .wallmap { display: grid; grid-template-columns: repeat(3, 30px); grid-template-rows: repeat(3, 30px); gap: 3px; flex: none; }
+  .wallmap div { display: flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 12px; font-weight: 700; }
+  .wallmap .w { background: var(--brand); color: #fff; } .wallmap .r { background: #2a3644; color: var(--muted); }
+  /* look & feel phone mock */
+  .mock { width: 220px; border-radius: 26px; padding: 14px; border: 2px solid #2a3644; transition: background .4s, color .4s; flex: none; }
+  .mock.light { background: #f6f8fb; color: #1b2430; } .mock.dark { background: #111418; color: #e2e6eb; }
+  .mock b { color: inherit; }
+  .mock .top { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+  .mock .top img { width: 26px; height: 26px; border-radius: 7px; }
+  .mock .logo { display: block; width: 96px; height: 96px; border-radius: 22px; margin: 16px auto 6px; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+  .mock .name { text-align: center; letter-spacing: .3em; font-weight: 800; font-size: 15px; }
+  .mock .card2 { border-radius: 12px; padding: 10px; margin-top: 10px; font-size: 12px; transition: background .4s; }
+  .mock.light .card2 { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12); } .mock.dark .card2 { background: #171b20; border: 1px solid #2b3138; }
+  .mock .err { color: #d9480f; font-size: 11px; margin-top: 4px; }
+  .mock .field { border: 1.5px solid #d9480f; border-radius: 8px; padding: 6px 8px; font-size: 12px; margin-top: 8px; }
+  .brandmark img { width: 18px; height: 18px; border-radius: 5px; vertical-align: -4px; margin-right: 6px; }
+  @media (max-width: 640px) { .sync { grid-template-columns: 1fr; } }
   @media (max-width: 640px) { .row { flex-direction: column; } .phone, .phone.lg { height: auto; width: 70vw; } .g3, .g4 { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
@@ -103,15 +125,15 @@
 <section class="slide hero" data-title="Welcome">
   <div style="margin:auto 0">
     <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px">
-      <img src="assets/inteqo-icon.png" alt="Inteqo logo" style="width:54px;height:54px;border-radius:14px;box-shadow:0 4px 16px rgba(0,0,0,.35)">
-      <p class="accent" style="font-weight:700;letter-spacing:.14em;margin:0">INTEQO</p>
+      <img src="assets/inteqo-icon.png" alt="Inteqo logo" style="width:84px;height:84px;border-radius:22px;box-shadow:0 8px 28px rgba(140,80,255,.45)">
+      <p class="accent" style="font-weight:800;letter-spacing:.3em;margin:0;font-size:22px">INTEQO</p>
     </div>
     <h1>From site visit to signed quotation,<br><span class="accent">all on one phone.</span></h1>
     <p style="max-width:780px">Measure walls, sketch to scale, design rooms in 3D by just describing them, estimate the cost
       and send a branded quotation for the client to sign, all before you leave the site.</p>
     <div class="grid g4" style="max-width:900px;margin-top:28px">
       <div class="card"><div class="stat">60+</div><p>features built for site work</p></div>
-      <div class="card"><div class="stat">16</div><p>furniture types in the 3D designer</p></div>
+      <div class="card"><div class="stat">18</div><p>furniture types, suggested per room</p></div>
       <div class="card"><div class="stat">4</div><p>export formats: PDF, JPEG, DXF, SVG</p></div>
       <div class="card"><div class="stat">100%</div><p>works offline on site</p></div>
     </div>
@@ -153,6 +175,7 @@
         <li><b>Notes</b> for budget, style and timeline.</li>
         <li><b>Your business identity:</b> name, phone, address and logo appear on every PDF and image. Your logo replaces the default icon once the profile is set up.</li>
         <li><b>Backup &amp; restore</b> one tap away on the home screen.</li>
+        <li><b>Checked inputs:</b> names can't be blank spaces, and phone, email and website are validated as you type.</li>
       </ul>
       <div class="explain" data-for="projects"><p class="hint">Tap an orange dot on the screen to see what it does.</p></div>
     </div>
@@ -189,7 +212,7 @@
         <div class="card"><h3>📐 Corners</h3><p>Tap each corner, then close the shape: perfect for walls.</p></div>
         <div class="card"><h3>⬜ Box</h3><p>Windows, doors, niches and cabinets inside a wall.</p></div>
         <div class="card"><h3>📍 Markers</h3><p>Switches, sockets, AC points, plumbing, each with a note.</p></div>
-        <div class="card"><h3>🏷️ Labels</h3><p>Name any shape, e.g. "Beam" or "Window".</p></div>
+        <div class="card"><h3>🏷️ Labels</h3><p>Label a box "Window", "Door" or "Wardrobe" and it appears in 3D on that wall.</p></div>
       </div>
       <p>Plus <b>undo / redo</b>, pinch to <b>zoom</b>, one-finger <b>pan</b>, fit to screen, and work directly <b>over a wall photo</b>.</p>
       <div class="explain" data-for="sketch"><p class="hint">Tap an orange dot on the screen.</p></div>
@@ -229,7 +252,7 @@
   <h2>AI that saves hours <span class="tag">tap a card</span></h2>
   <div class="grid g3" id="aiCards">
     <div class="card tile" data-more="Take a photo of a wall. The AI finds the corners, beams, windows and doors, corrects the perspective, and draws a clean to-scale sketch, just as if you had drawn it by hand. A beam on top of the wall shows up in the sketch too."><div class="ico">📸➜📐</div><h3>Photo to sketch</h3><p>Corners, beams and openings detected from a wall photo.</p></div>
-    <div class="card tile" data-more="Photograph or upload the flat's floor plan. The app reads every room and its dimensions, lets you review them, then creates all the rooms with their sizes in one tap."><div class="ico">🗺️</div><h3>Floor plan import</h3><p>Every room and size created from the builder's plan.</p></div>
+    <div class="card tile" data-more="Photograph or upload the flat's floor plan. The app reads every room, its dimensions and its doors and windows, lets you review them, then creates all the rooms in one tap. Each room gets Wall A–D sketches with its doors and windows already drawn, linked to the 3D design."><div class="ico">🗺️</div><h3>Floor plan import</h3><p>Rooms, sizes, doors and windows from the builder's plan.</p></div>
     <div class="card tile" data-more="Say or type what the client wants: 'wardrobe with centre bed and full wall loft', 'make the wardrobe walnut', 'move the bed to the right wall'. The design updates instantly."><div class="ico">🗣️</div><h3>Design by voice</h3><p>Plain-language commands build and change the 3D room.</p></div>
     <div class="card tile" data-more="Attach a photo from Pinterest or the client's phone. The assistant picks out the furniture style and places a matching item in the 3D room so the client sees how it would look."><div class="ico">🖼️</div><h3>Reference photos</h3><p>Client inspiration turned into placed furniture.</p></div>
     <div class="card tile" data-more="No signal at site? A built-in offline understanding of common phrases still places wardrobes, beds, lofts and more. The badge shows Offline or AI so you always know."><div class="ico">📴</div><h3>Works offline</h3><p>Common commands understood with no internet.</p></div>
@@ -249,6 +272,8 @@
         <li><b>3D view and Top view:</b> drag to rotate, or use one-tap views: <b>Straight view</b>, Left wall, Right wall, Entrance wall, 3D corner.</li>
         <li><b>Drag and drop</b> furniture to any wall in Top view; <b>drag handles</b> to resize length and depth.</li>
         <li><b>Every item labelled with its size</b>, e.g. Wardrobe 1800 × 2100 mm.</li>
+        <li><b>Doors and windows</b> shown on the walls in 3D, with door swings and glazing in Top view.</li>
+        <li><b>Synced with the wall sketches:</b> edit either one and the other follows.</li>
         <li><b>10 finishes:</b> oak, walnut, teak, white, grey, beige, black, blue, sage, blush. Mirror shapes: rectangle, round, arch, oval.</li>
         <li><b>Undo</b>, edit any item precisely, <b>share as an image</b>, and include it in the PDF.</li>
         <li>Designed items flow <b>straight into the estimate</b>.</li>
@@ -258,14 +283,52 @@
   </div>
 </section>
 
+<!-- Sketch <-> 3D sync -->
+<section class="slide" data-title="Sketch ↔ 3D sync" id="s-sync">
+  <h2>Sketch ↔ 3D, always in sync <span class="tag">try it</span></h2>
+  <div class="row" style="gap:3vw">
+    <div class="col" style="flex:2.2">
+      <div class="sync">
+        <div><p class="hint" style="margin:0 0 6px">✏️ Wall A sketch (what you draw)</p><svg id="syncSketch" viewBox="0 0 360 260"></svg></div>
+        <div class="arrow">⇄<small id="syncBadge">synced</small></div>
+        <div><p class="hint" style="margin:0 0 6px">🧊 3D view (drag the item ↔)</p><svg id="sync3d" viewBox="0 0 360 260" style="cursor:grab;touch-action:none"></svg></div>
+      </div>
+      <div class="card" style="margin-top:14px;display:flex;gap:18px;flex-wrap:wrap;align-items:center">
+        <label>Label <select id="syncKind" style="width:auto"><option>Window</option><option>Door</option><option>Wardrobe</option><option>Loft</option></select></label>
+        <label>From left <input type="range" id="syncLeft" min="0" max="3600" step="50" value="600"> <b id="syncLeftV"></b></label>
+        <label>Width <input type="range" id="syncW" min="450" max="2400" step="50" value="1200"> <b id="syncWV"></b></label>
+      </div>
+    </div>
+    <div class="col">
+      <ul class="ticks">
+        <li><b>Label a box in the sketch</b> as "Window", "Door", "Wardrobe", "Loft"… and it appears on that wall in 3D.</li>
+        <li><b>Change a size or drag the box</b> and the 3D view updates by itself.</li>
+        <li><b>Move, resize, add or delete in 3D</b> and the sketch redraws with new sizes and gap lines.</li>
+        <li><b>Floor plan import</b> creates Wall A–D sketches with doors and windows already in place.</li>
+      </ul>
+      <div style="display:flex;gap:14px;align-items:center;margin-top:12px">
+        <div class="wallmap">
+          <div></div><div class="w">A</div><div></div>
+          <div class="w">D</div><div class="r">⌂</div><div class="w">B</div>
+          <div></div><div class="w">C</div><div></div>
+        </div>
+        <p class="hint" style="margin:0">Which sketch is which wall:<br>A back · B right<br>C front (entrance) · D left</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- 10. Catalogue -->
 <section class="slide" data-title="Furniture catalogue" id="s-catalog">
-  <h2>Furniture catalogue <span class="tag">tap an item</span></h2>
+  <h2>Furniture catalogue <span class="tag">18 items · tap a room</span></h2>
+  <div class="chips" id="roomChips" style="margin-bottom:10px"></div>
   <div class="chips" id="catChips"></div>
   <div class="row" style="margin-top:20px">
     <div class="col"><div class="card" id="catCard" style="min-height:180px"></div></div>
     <div class="col"><p>Every item comes with sensible <b>standard sizes and finishes</b> that you can change by voice, by typing, or by dragging.
-      Lofts automatically sit on top of wardrobes, and side tables follow the bed when it moves.</p></div>
+      Lofts automatically sit on top of wardrobes, and side tables follow the bed when it moves.</p>
+      <p><b>Room-aware Add menu:</b> a Bedroom suggests bed, wardrobe, mirror and dresser first; a Pooja room suggests the pooja unit,
+      <b>pooja thali / diya shelf</b> and <b>mandir bell</b>; a Kitchen suggests counters and lofts.</p></div>
   </div>
 </section>
 
@@ -331,6 +394,32 @@
   </div>
 </section>
 
+<!-- Look & feel -->
+<section class="slide" data-title="Look & feel" id="s-look">
+  <h2>Look &amp; feel <span class="tag">tap Day / Dark</span></h2>
+  <div class="row">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+      <div class="mock dark" id="mock">
+        <div class="top"><img src="assets/inteqo-icon.png" alt="">Inteqo</div>
+        <img class="logo" src="assets/inteqo-icon.png" alt="Inteqo logo">
+        <div class="name">INTE<span style="color:#ff7a45">Q</span>O</div>
+        <div style="text-align:center;font-size:11px;opacity:.7">Site measurements to signed quotation</div>
+        <div class="card2"><b>Ram Sir's Flat – Sayuk</b><br><span style="opacity:.7">4 rooms · In progress</span></div>
+        <div class="field">98a76</div><div class="err">Phone number cannot contain letters</div>
+      </div>
+      <div class="chips"><button class="chip" id="mockDay">☀️ Day</button><button class="chip on" id="mockDark">🌙 Dark</button></div>
+    </div>
+    <div class="col">
+      <ul class="ticks">
+        <li><b>Follows the phone's display setting:</b> dark mode at night, day mode in daylight, switched automatically.</li>
+        <li><b>New Inteqo logo</b> in the app header, centred on the home screen and as the launcher icon, never cropped.</li>
+        <li><b>Checked inputs:</b> names can't be blank spaces; phone numbers, emails and websites are checked as you type, with a clear message.</li>
+        <li>Sketch paper and the 3D canvas stay light, so drawings remain easy to read in dark mode.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <!-- 15. Video -->
 <section class="slide" data-title="See it in action" id="s-video">
   <h2>See it in action <span class="tag">real recording</span></h2>
@@ -359,6 +448,7 @@
       <li>Clients <b>see their room in 3D</b> before they agree to anything.</li>
       <li><b>Professional, branded documents</b> win more projects.</li>
       <li><b>Exact sizes</b> mean fewer mistakes at the factory.</li>
+      <li><b>Sketch and 3D always match</b>, so what the client approves is what gets built.</li>
     </ul></div>
     <div class="col"><ul class="ticks">
       <li><b>Changes on the spot:</b> "make it walnut", done.</li>
@@ -371,6 +461,7 @@
 <!-- 18. Close -->
 <section class="slide hero" data-title="Thank you">
   <div style="margin:auto 0">
+    <img src="assets/inteqo-logo.png" alt="Inteqo" style="width:170px;height:170px;border-radius:30px;margin-bottom:18px;box-shadow:0 12px 40px rgba(140,80,255,.45)">
     <h1>Let's design your next project <span class="accent">on site.</span></h1>
     <p style="max-width:760px">Install the app today and try it on a real site visit.</p>
     <div class="grid g3" style="max-width:900px;margin-top:20px">
@@ -384,7 +475,7 @@
 </div>
 
 <div class="bar" id="bar"></div>
-<div class="brandmark">Inteqo</div>
+<div class="brandmark"><img src="assets/inteqo-icon.png" alt="">Inteqo</div>
 <div class="nav">
   <button id="playBtn" onclick="toggleAutoPlay()" title="Auto-play / Pause (P)">▶ Auto</button>
   <select id="speedSel" onchange="setAutoSpeed(this.value)" title="Auto-play speed">
@@ -492,12 +583,14 @@ const features = [
   ['📐', 'Sketch editor', 'Select, draw, corners, box, markers, labels', 's-sketch'],
   ['📏', 'Smart measurements', 'Units, auto gaps, snapping, no overlaps', 's-measure'],
   ['🤖', 'AI assistance', 'Photo to sketch, floor plans, voice design', 's-ai'],
-  ['🧊', '3D room designer', 'To scale, straight view, drag and resize', 's-3d'],
-  ['🛋️', 'Furniture catalogue', '16 item types, finishes, mirror shapes', 's-catalog'],
+  ['🧊', '3D room designer', 'To scale, doors & windows, drag and resize', 's-3d'],
+  ['🔄', 'Sketch ↔ 3D sync', 'Draw a window, see it in 3D, and back', 's-sync'],
+  ['🛋️', 'Furniture catalogue', '18 items, suggested per room', 's-catalog'],
   ['🧮', 'Estimate & rates', 'Rate card, live totals, no double counting', 's-estimate'],
   ['🧾', 'Quotation & sign-off', 'GST, milestones, signature, checklist', 's-docs'],
   ['📤', 'Exports', 'PDF, JPEG, DXF, SVG, share anywhere', 's-export'],
   ['☁️', 'Offline & backup', 'Voice memos, Drive backup, restore', 's-safe'],
+  ['🌗', 'Look & feel', 'Dark / day mode, new logo, checked inputs', 's-look'],
   ['🎬', 'Live demo', 'Real recording of the app', 's-video'],
 ];
 document.getElementById('featureMap').innerHTML = features.map(f =>
@@ -536,7 +629,7 @@ const hotspots = {
     [57, 15, 'Room size & mode', 'Shows Offline or AI, plus the room size taken from your measurements.'],
     [50, 19.8, 'One-tap views', 'Straight view, Left wall, Right wall, Entrance wall and 3D corner. No fiddly rotating.'],
     [22, 39.5, 'Size labels', 'Every item shows its real size in the 3D view.'],
-    [45, 73.7, 'Items & Add menu', 'Tap an item to edit size, finish or style; Add opens the full catalogue.'],
+    [45, 73.7, 'Items & Add menu', 'Tap an item to edit size, finish or style; Add lists the items suggested for this room first.'],
     [45, 82, 'Conversation', 'What you asked for, and exactly what was added.'],
     [9, 89.8, 'Attach reference', 'Add a photo of furniture the client likes and place it in the room.'],
     [80, 89.8, 'Speak', 'Describe changes by voice.'],
@@ -595,21 +688,128 @@ const catalog = [
   ['Bookshelf', '📖', '900 × 350 × 1800', 'Oak', 'Open shelving.'],
   ['Kitchen counter', '🍳', '2100 × 600 × 850', 'White', 'Base counter along a kitchen wall.'],
   ['Wall panel', '🧱', '1500 × 40 × 2400', 'Teak', 'Decorative wall panelling.'],
+  ['Pooja thali / diya shelf', '🪔', '450 × 250 × 120', 'Teak + brass', 'Small wooden shelf with a brass thali, at 900 mm.'],
+  ['Mandir bell / arch', '🔔', '300 × 150 × 350', 'Teak + brass', 'Wooden arch with a hanging brass bell above the pooja unit.'],
 ];
+const roomSets = {
+  'All rooms': null,
+  'Bedroom': ['Bed', 'Wardrobe', 'Loft', 'Side table', 'Dresser', 'Mirror', 'Study table', 'TV unit', 'Window seating', 'Wall panel'],
+  'Pooja': ['Pooja unit', 'Pooja thali / diya shelf', 'Mandir bell / arch', 'Wall panel', 'Mirror'],
+  'Kitchen': ['Kitchen counter', 'Loft', 'Crockery unit', 'Wall panel'],
+  'Living': ['Sofa', 'TV unit', 'Wall panel', 'Crockery unit', 'Shoe rack', 'Bookshelf', 'Window seating', 'Pooja unit'],
+  'Study': ['Study table', 'Bookshelf', 'Wardrobe', 'Wall panel'],
+};
 const chipsEl = document.getElementById('catChips');
-catalog.forEach((c, i) => {
+function showCatalog(room) {
+  chipsEl.innerHTML = '';
+  const set = roomSets[room];
+  (set ? set.map(n => catalog.find(c => c[0] === n)).filter(Boolean) : catalog).forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.textContent = c[1] + ' ' + c[0];
+    b.onclick = () => {
+      chipsEl.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      document.getElementById('catCard').innerHTML =
+        `<div class="ico" style="font-size:48px">${c[1]}</div><h3>${c[0]}</h3>
+         <p><b>Standard size (W × D × H):</b> ${c[2]} mm</p><p><b>Default finish:</b> ${c[3]}</p><p>${c[4]}</p>`;
+    };
+    chipsEl.appendChild(b);
+    if (i === 0) b.click();
+  });
+}
+const roomChipsEl = document.getElementById('roomChips');
+Object.keys(roomSets).forEach((r, i) => {
   const b = document.createElement('button');
-  b.className = 'chip'; b.textContent = c[1] + ' ' + c[0];
-  b.onclick = () => {
-    chipsEl.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
-    b.classList.add('on');
-    document.getElementById('catCard').innerHTML =
-      `<div class="ico" style="font-size:48px">${c[1]}</div><h3>${c[0]}</h3>
-       <p><b>Standard size (W × D × H):</b> ${c[2]} mm</p><p><b>Default finish:</b> ${c[3]}</p><p>${c[4]}</p>`;
-  };
-  chipsEl.appendChild(b);
-  if (i === 0) b.click();
+  b.className = 'chip' + (i === 0 ? ' on' : ''); b.textContent = (['🏠', '🛏️', '🪔', '🍳', '🛋️', '📚'][i]) + ' ' + r;
+  b.onclick = () => { roomChipsEl.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); b.classList.add('on'); showCatalog(r); };
+  roomChipsEl.appendChild(b);
 });
+showCatalog('All rooms');
+
+// Sketch <-> 3D sync demo (Wall A = back wall, 3600 x 2900 mm)
+const SYNC = { kind: 'Window', left: 600, w: 1200 };
+const KINDS = {
+  Window: { h: 1200, sill: 900, fill: '#BFDCEB', stroke: '#4A78A8' },
+  Door: { h: 2100, sill: 0, fill: '#A47551', stroke: '#6E4B32' },
+  Wardrobe: { h: 2100, sill: 0, fill: '#C8A27A', stroke: '#7A5235' },
+  Loft: { h: 600, sill: 2300, fill: '#C8A27A', stroke: '#7A5235' },
+};
+const WL = 3600, WH = 2900;
+function syncDraw(source) {
+  const k = KINDS[SYNC.kind];
+  SYNC.w = Math.min(SYNC.w, WL); SYNC.left = Math.max(0, Math.min(SYNC.left, WL - SYNC.w));
+  const right = WL - SYNC.left - SYNC.w, top = WH - k.sill - k.h;
+  // Sketch (elevation)
+  const sx = 40, sy = 20, sw = 290, sh = 220, kx = sw / WL, ky = sh / WH;
+  const ex = sx + SYNC.left * kx, ew = SYNC.w * kx, ey = sy + top * ky, eh = k.h * ky;
+  const dim = (x1, y1, x2, y2, t, tx, ty) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#E8590C" stroke-width="1" stroke-dasharray="3 2"/><text x="${tx}" y="${ty}" font-size="9" fill="#E8590C" text-anchor="middle">${t}</text>`;
+  document.getElementById('syncSketch').innerHTML =
+    `<rect x="${sx}" y="${sy}" width="${sw}" height="${sh}" fill="none" stroke="#1F3A5F" stroke-width="2"/>
+     <text x="${sx + sw / 2}" y="${sy - 6}" font-size="10" fill="#1F3A5F" text-anchor="middle">Wall A · 3600 mm</text>
+     <text x="${sx - 8}" y="${sy + sh / 2}" font-size="10" fill="#1F3A5F" text-anchor="middle" transform="rotate(-90 ${sx - 8} ${sy + sh / 2})">2900</text>
+     <rect x="${ex}" y="${ey}" width="${ew}" height="${eh}" fill="${k.fill}55" stroke="${k.stroke}" stroke-width="2"/>
+     <text x="${ex + ew / 2}" y="${ey + eh / 2 + 4}" font-size="11" font-weight="700" fill="${k.stroke}" text-anchor="middle">${SYNC.kind}</text>
+     <text x="${ex + ew / 2}" y="${ey - 4}" font-size="9" fill="#212529" text-anchor="middle">${SYNC.w}</text>
+     ${SYNC.left > 0 ? dim(sx, ey + eh * .3, ex, ey + eh * .3, SYNC.left, (sx + ex) / 2, ey + eh * .3 - 3) : ''}
+     ${right > 0 ? dim(ex + ew, ey + eh * .3, sx + sw, ey + eh * .3, right, (ex + ew + sx + sw) / 2, ey + eh * .3 - 3) : ''}
+     ${k.sill > 0 ? dim(ex + ew * .25, ey + eh, ex + ew * .25, sy + sh, k.sill, ex + ew * .25 + 16, (ey + eh + sy + sh) / 2) : ''}`;
+  // 3D (cut-away: back wall front-on, left wall and floor in perspective)
+  const bx = 95, by = 30, bw = 230, bh = 150, k3x = bw / WL, k3y = bh / WH;
+  const x = bx + SYNC.left * k3x, w = SYNC.w * k3x, y = by + top * k3y, h = k.h * k3y;
+  let item = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${k.fill}" stroke="${k.stroke}" stroke-width="1.5"/>`;
+  if (SYNC.kind === 'Window') {
+    item += `<rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 8}" fill="#cfe7f3" stroke="${k.stroke}"/><line x1="${x + w / 2}" y1="${y + 4}" x2="${x + w / 2}" y2="${y + h - 4}" stroke="${k.stroke}"/><line x1="${x - 3}" y1="${y + h}" x2="${x + w + 3}" y2="${y + h}" stroke="#8D7B68" stroke-width="3"/>`;
+  } else if (SYNC.kind === 'Door') {
+    item += `<rect x="${x + 4}" y="${y + 4}" width="${w - 8}" height="${h - 4}" fill="#B98A62" stroke="${k.stroke}"/><circle cx="${x + w - 9}" cy="${y + h * .55}" r="2.2" fill="#D4AF37"/>`;
+  } else {
+    const dx = -9, dy = 11;
+    item = `<polygon points="${x},${y} ${x + w},${y} ${x + w + dx},${y + dy} ${x + dx},${y + dy}" fill="#d9b994" stroke="${k.stroke}"/>
+            <polygon points="${x + w},${y} ${x + w},${y + h} ${x + w + dx},${y + h + dy} ${x + w + dx},${y + dy}" fill="#a9825b" stroke="${k.stroke}"/>
+            <rect x="${x + dx}" y="${y + dy}" width="${w}" height="${h}" fill="${k.fill}" stroke="${k.stroke}" stroke-width="1.5"/>`;
+    const n = Math.max(1, Math.round(SYNC.w / 500));
+    for (let i = 1; i < n; i++) item += `<line x1="${x + dx + w * i / n}" y1="${y + dy + 2}" x2="${x + dx + w * i / n}" y2="${y + dy + h - 2}" stroke="${k.stroke}"/>`;
+  }
+  document.getElementById('sync3d').innerHTML =
+    `<polygon points="30,5 ${bx},${by} ${bx},${by + bh} 30,250" fill="#E3DCD2"/>
+     <polygon points="${bx},${by + bh} ${bx + bw},${by + bh} 352,250 30,250" fill="#D8C7AE"/>
+     <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#EFE9E1" stroke="#5C4B3B" stroke-width="1"/>
+     ${item}
+     <rect x="${x + w / 2 - 44}" y="${Math.max(2, y - 18)}" width="88" height="14" rx="4" fill="#fff" stroke="${k.stroke}"/>
+     <text x="${x + w / 2}" y="${Math.max(2, y - 18) + 10.5}" font-size="9" text-anchor="middle" fill="#343A40">${SYNC.kind} ${SYNC.w} × ${k.h}</text>`;
+  document.getElementById('syncLeft').max = WL - SYNC.w;
+  document.getElementById('syncLeft').value = SYNC.left;
+  document.getElementById('syncW').value = SYNC.w;
+  document.getElementById('syncLeftV').textContent = SYNC.left + ' mm';
+  document.getElementById('syncWV').textContent = SYNC.w + ' mm';
+  const badge = document.getElementById('syncBadge');
+  badge.textContent = source === '3d' ? '3D → sketch ✓' : source === 'sketch' ? 'sketch → 3D ✓' : 'synced';
+}
+document.getElementById('syncKind').onchange = e => {
+  SYNC.kind = e.target.value;
+  if (SYNC.kind === 'Door') SYNC.w = 900; else if (SYNC.kind === 'Window') SYNC.w = 1200; else SYNC.w = 1800;
+  syncDraw('sketch');
+};
+document.getElementById('syncLeft').oninput = e => { SYNC.left = +e.target.value; syncDraw('sketch'); };
+document.getElementById('syncW').oninput = e => { SYNC.w = +e.target.value; syncDraw('sketch'); };
+(() => {
+  const svg = document.getElementById('sync3d');
+  let dragging = false;
+  const toMm = ev => { const r = svg.getBoundingClientRect(); const vx = (ev.clientX - r.left) * 360 / r.width; return (vx - 95) / (230 / WL); };
+  svg.addEventListener('pointerdown', ev => { dragging = true; svg.setPointerCapture(ev.pointerId); svg.style.cursor = 'grabbing'; });
+  svg.addEventListener('pointermove', ev => {
+    if (!dragging) return;
+    SYNC.left = Math.round((toMm(ev) - SYNC.w / 2) / 50) * 50;
+    syncDraw('3d');
+  });
+  const stop = () => { dragging = false; svg.style.cursor = 'grab'; };
+  svg.addEventListener('pointerup', stop); svg.addEventListener('pointercancel', stop);
+})();
+syncDraw();
+
+// Look & feel theme toggle
+const mock = document.getElementById('mock');
+document.getElementById('mockDay').onclick = () => { mock.className = 'mock light'; mockDay.classList.add('on'); mockDark.classList.remove('on'); };
+document.getElementById('mockDark').onclick = () => { mock.className = 'mock dark'; mockDark.classList.add('on'); mockDay.classList.remove('on'); };
 
 // Estimate calculator
 const est = [['Wardrobe', 6, 7, 1450], ['Loft', 10, 2.5, 950], ['TV unit', 6, 1.5, 1200], ['Study table', 4, 2.5, 1100]];
@@ -632,9 +832,9 @@ calc();
 
 // Workflow
 const flow = [
-  ['Arrive', '📍', 'Create the project and capture GPS in one tap. Add the rooms from presets.'],
-  ['Measure', '📏', 'Photo or sketch each wall, tap the lines to enter sizes, mark sockets and beams, and record voice notes.'],
-  ['Design', '🧊', 'Open the room in 3D and say what the client wants. Show the straight view and adjust by dragging.'],
+  ['Arrive', '📍', 'Create the project and capture GPS in one tap. Import the floor plan: rooms, sizes, doors and windows are created for you.'],
+  ['Measure', '📏', 'Photo or sketch each wall, tap the lines to enter sizes, label windows, doors and wardrobes, mark sockets and beams, and record voice notes.'],
+  ['Design', '🧊', 'Open the room in 3D: everything sketched is already there. Say what the client wants, drag to adjust, and the sketches update too.'],
   ['Estimate', '🧮', 'Your rate card turns the sketches and design into a live total, GST included.'],
   ['Quote & sign', '✍️', 'Generate the branded quotation PDF with milestones; the client signs on the phone.'],
   ['Share & back up', '☁️', 'Send it on WhatsApp or email, export DXF for the factory, and back everything up to Drive.'],

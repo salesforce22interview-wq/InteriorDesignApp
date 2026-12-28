@@ -67,7 +67,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vk.interiornotes.R
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.data.ProjectEntity
 import com.vk.interiornotes.data.ProjectWithCount
@@ -188,23 +194,21 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                 }
             }
             val list = projects
-            if (list != null && list.isNotEmpty()) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    placeholder = { Text("Search projects or clients") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
             when {
                 list == null -> Unit
-                list.isEmpty() -> EmptyState(
-                    "No projects yet",
-                    "Create a project for each client site, e.g. \"Ram Sir's Flat – Sayuk\". " +
-                        "Inside it add rooms like MBR, Kitchen, Living, then capture each wall.",
-                )
+                list.isEmpty() -> Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    BrandHeader(logoSize = 150.dp)
+                    EmptyState(
+                        "No projects yet",
+                        "Create a project for each client site, e.g. \"Ram Sir's Flat – Sayuk\". " +
+                            "Inside it add rooms like MBR, Kitchen, Living, then capture each wall.",
+                        Modifier.weight(1f, fill = false),
+                    )
+                }
                 else -> {
                     val filtered = list.filter {
                         query.isBlank() || it.name.contains(query, true) ||
@@ -214,6 +218,17 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        item(key = "brand") { BrandHeader(logoSize = 96.dp) }
+                        item(key = "search") {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                leadingIcon = { Icon(Icons.Default.Search, null) },
+                                placeholder = { Text("Search projects or clients") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         items(filtered, key = { it.id }) { p ->
                             ProjectCard(
                                 p,
@@ -291,6 +306,37 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
             message = "\"${p.name}\" and all its rooms, photos and sketches will be deleted.",
             onDismiss = { deleting = null },
             onConfirm = { deleting = null; scope.launch { repo.deleteProject(p.id) } },
+        )
+    }
+}
+
+/** The Inteqo logo and name, centred at the top of the home screen. */
+@Composable
+private fun BrandHeader(logoSize: Dp) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.inteqo_logo),
+            contentDescription = "Inteqo logo",
+            modifier = Modifier
+                .size(logoSize)
+                .shadow(6.dp, RoundedCornerShape(logoSize * 0.24f))
+                .clip(RoundedCornerShape(logoSize * 0.24f)),
+        )
+        Text(
+            "INTEQO",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 6.sp,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        Text(
+            "Site measurements to signed quotation",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

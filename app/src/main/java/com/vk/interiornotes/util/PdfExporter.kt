@@ -76,7 +76,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 doc.finishPage(page)
             }
             val design = RoomDesign.fromJson(area.design)
-            if (design != null && design.items.isNotEmpty()) {
+            if (design != null && (design.items.isNotEmpty() || design.openings.isNotEmpty())) {
                 val page = newPage()
                 drawDesignPage(page.canvas, area, design, brand, "Page $pageNo")
                 doc.finishPage(page)

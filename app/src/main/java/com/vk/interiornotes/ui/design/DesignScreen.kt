@@ -327,17 +327,29 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         Text(
                             "Say or type what you want, e.g. \"wardrobe with center bed and full wall loft\"",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color(0xFF495057),
                             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
                                 .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(8.dp)).padding(10.dp),
                         )
                     }
-                    Text(
-                        if (plan) "Drag to move (any wall) • drag handles to resize" else "Drag to rotate",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    )
+                    Column(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalAlignment = Alignment.End) {
+                        Text(
+                            if (plan) "Drag to move (any wall) • drag handles to resize" else "Drag to rotate",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF6C757D),
+                            modifier = Modifier.padding(top = if (plan) 0.dp else 40.dp),
+                        )
+                        if (vm.linkedWalls.isNotEmpty()) {
+                            Text(
+                                "Synced with sketches: " + vm.linkedWalls.joinToString(", ") { it.label.removeSuffix(" wall") },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF2B8A3E),
+                                modifier = Modifier.padding(top = 2.dp)
+                                    .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     if (!plan) {
                         // One-tap straight views: standing in the room, looking square at a wall.
                         Row(

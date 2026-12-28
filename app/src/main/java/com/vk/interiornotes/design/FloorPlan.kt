@@ -1,6 +1,7 @@
 package com.vk.interiornotes.design
 
 import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.data.RequirementEntity
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.Geometry
 import com.vk.interiornotes.sketch.LengthUnit
@@ -17,6 +18,15 @@ import kotlin.math.roundToInt
 /** Reads rooms and their printed sizes from a flat's floor plan image (via Gemini) and turns them into project rooms. */
 object FloorPlan {
 
+    /** A door or window on one side of a room as drawn on the plan (top = back wall, then right, bottom, left). */
+    @Serializable
+    data class PlanOpening(
+        val type: String = "",
+        val side: String = "",
+        val offsetMm: Float = 0f,
+        val widthMm: Float = 0f,
+    )
+
     @Serializable
     data class Room(
         val name: String = "",
@@ -25,6 +35,7 @@ object FloorPlan {
         val printed: String = "",
         val estimated: Boolean = false,
         @SerialName("box_2d") val box: List<Float> = emptyList(),
+        val openings: List<PlanOpening> = emptyList(),
     )
 
     @Serializable
@@ -41,6 +52,13 @@ For each room return:
 - depthMm: the room's vertical size as drawn on the image, in millimetres
 - estimated: true only if no size is printed and you estimated it from the plan's scale and other rooms
 - box_2d: [ymin, xmin, ymax, xmax] of the room on the image, normalized to 0-1000
+- openings: every door and window in the room's walls, as drawn on the plan (door = gap with a swing arc or
+  leaf, window = thin double/triple line in the wall). For each one:
+  - type: "door" or "window"
+  - side: which side of the room it is on as seen on the image: "top", "right", "bottom" or "left"
+  - offsetMm: distance from the room's left corner (for top / bottom sides) or top corner (for left / right
+    sides) to the start of the opening, in millimetres, using the room's printed size as the scale
+  - widthMm: clear width of the opening in millimetres (typical door 750-1000, window 900-2400)
 
 Convert sizes carefully: 12'6" = 12.5 ft = 3810 mm (1 ft = 304.8 mm, 1 in = 25.4 mm); metres x 1000.
 Match each printed size to the room's drawn proportions so the longer printed side goes on the longer drawn side.
@@ -87,9 +105,30 @@ Reply only with JSON: {"rooms":[...]}
         return ka.isNotEmpty() && kb.isNotEmpty() && (ka == kb || ka.contains(kb) || kb.contains(ka))
     }
 
+    /** The plan's doors and windows as 3D openings on the room's walls, with standard heights and sills. */
+    fun openings(r: Room): List<Opening> = r.openings.mapNotNull { o ->
+        val kind = when {
+            o.type.contains("door", true) -> OpeningKind.DOOR
+            o.type.contains("window", true) || o.type.contains("vent", true) -> OpeningKind.WINDOW
+            else -> return@mapNotNull null
+        }
+        val wall = when (o.side.lowercase().trim()) {
+            "top" -> Wall.BACK
+            "bottom" -> Wall.FRONT
+            "left" -> Wall.LEFT
+            "right" -> Wall.RIGHT
+            else -> return@mapNotNull null
+        }
+        val wl = if (wall.alongX) r.widthMm else r.depthMm
+        if (wl <= 0f) return@mapNotNull null
+        val w = (if (o.widthMm > 0f) o.widthMm else kind.width).coerceIn(450f, wl)
+        Opening(kind = kind, wall = wall, offset = o.offsetMm.coerceIn(0f, wl - w), width = w, height = kind.height, sill = kind.sill)
+    }
+
     /**
      * Creates (or updates, matched by name) one project room per plan room with its exact size in the 3D designer,
-     * and saves the plan itself in a "Floor plan" room. Returns how many rooms were created / updated.
+     * adds a measured sketch for each wall that doesn't have one yet (with its doors and windows drawn in), and
+     * saves the plan itself in a "Floor plan" room. Returns how many rooms were created / updated.
      */
     suspend fun apply(
         repo: Repository, projectId: Long, rooms: List<Room>, photoPath: String, w: Float, h: Float, unit: LengthUnit,
@@ -104,9 +143,22 @@ Reply only with JSON: {"rooms":[...]}
             if (match != null) updated++
             val area = repo.getArea(id) ?: continue
             val current = RoomDesign.fromJson(area.design)
-            val design = if (current == null) RoomDesign(width = r.widthMm, depth = r.depthMm)
+            val sized = if (current == null) RoomDesign(width = r.widthMm, depth = r.depthMm)
             else DesignPlanner.apply(current, listOf(DesignCommand(action = "room", roomWidthMm = r.widthMm, roomDepthMm = r.depthMm)), false).design
+            val planOpenings = openings(r)
+            val design = DesignPlanner.clampToRoom(if (planOpenings.isEmpty()) sized else sized.copy(openings = planOpenings))
             repo.updateArea(area.copy(design = design.toJson()))
+
+            val sketched = SketchSync.wallSketches(repo, id).map { it.wall }.toSet()
+            for (wall in Wall.entries) {
+                if (wall in sketched) continue
+                repo.insertRequirement(
+                    RequirementEntity(
+                        areaId = id, title = SketchSync.titleFor(wall),
+                        drawingJson = SketchSync.newWallDrawing(wall, design, unit).toJson(),
+                    ),
+                )
+            }
         }
         val planArea = existing.firstOrNull { it.name.equals("Floor plan", true) }?.id ?: repo.addArea(projectId, "Floor plan")
         val reqId = repo.createRequirement(planArea, photoPath, planDrawing(rooms, w, h, unit))

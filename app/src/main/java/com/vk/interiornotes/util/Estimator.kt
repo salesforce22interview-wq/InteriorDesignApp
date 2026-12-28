@@ -46,6 +46,7 @@ object Estimator {
             // Furniture placed in the 3D design, unless the same unit was already measured on a sketch.
             val sketched = lines.filter { it.room == area.name }.map { it.label.lowercase() }
             RoomDesign.fromJson(area.design)?.items?.forEach { d ->
+                if (d.fromSketch) return@forEach
                 val label = d.kind.rateLabel
                 if (sketched.any { it.contains(label.lowercase()) }) return@forEach
                 val rate = rateFor(label, rates) ?: return@forEach

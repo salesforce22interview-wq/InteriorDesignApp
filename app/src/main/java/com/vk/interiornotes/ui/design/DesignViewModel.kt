@@ -14,7 +14,10 @@ import com.vk.interiornotes.design.DesignCommand
 import com.vk.interiornotes.design.DesignItem
 import com.vk.interiornotes.design.DesignPlanner
 import com.vk.interiornotes.design.FurnitureKind
+import com.vk.interiornotes.data.RequirementEntity
 import com.vk.interiornotes.design.RoomDesign
+import com.vk.interiornotes.design.SketchSync
+import com.vk.interiornotes.design.Wall
 import com.vk.interiornotes.design.roomFromMeasurements
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.LengthUnit
@@ -22,6 +25,8 @@ import com.vk.interiornotes.util.GeminiClient
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class DesignViewModel(private val areaId: Long, private val container: AppContainer) : ViewModel() {
@@ -50,6 +55,12 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
 
     val selected: DesignItem? get() = design?.items?.firstOrNull { it.id == selectedId }
 
+    /** Walls whose sketch drives this design (sizes, doors, windows and labelled furniture). */
+    var linkedWalls by mutableStateOf<List<Wall>>(emptyList())
+        private set
+    private val syncLock = Mutex()
+    private var savedDesign: RoomDesign? = null
+
     init {
         viewModelScope.launch {
             val a = repo.getArea(areaId) ?: return@launch
@@ -57,6 +68,23 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
             design = RoomDesign.fromJson(a.design) ?: withContext(Dispatchers.Default) {
                 roomFromMeasurements(repo.listRequirements(areaId).filterNot { it.isReference }.map { Drawing.fromJson(it.drawingJson) })
             }
+            savedDesign = design
+            // Any change to a wall sketch (size, position or a new labelled box) shows up here straight away.
+            repo.observeRequirements(areaId).collect { reqs -> syncFromSketches(reqs) }
+        }
+    }
+
+    private suspend fun syncFromSketches(reqs: List<RequirementEntity>) = syncLock.withLock {
+        if (dragStart != null) return@withLock
+        val current = design ?: return@withLock
+        val walls = withContext(Dispatchers.Default) { SketchSync.pickWalls(reqs) }
+        linkedWalls = walls.map { it.wall }.sortedBy { it.ordinal }
+        val next = withContext(Dispatchers.Default) { SketchSync.derive(walls, current) }
+        if (next != current) {
+            design = next
+            if (selected == null) selectedId = null
+            savedDesign = next
+            repo.getArea(areaId)?.let { repo.updateArea(it.copy(design = next.toJson())) }
         }
     }
 
@@ -73,11 +101,28 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         save()
     }
 
+    /** Saves a change made in 3D and mirrors it onto the wall sketches. */
     private fun save() {
         val d = design ?: return
+        val before = savedDesign
+        savedDesign = d
+        val removed = before?.let { b ->
+            (b.items.map { it.id } + b.openings.map { it.id }).toSet() - (d.items.map { it.id } + d.openings.map { it.id }).toSet()
+        }.orEmpty()
+        val unit = container.prefs.lastUnit
         container.appScope.launch {
-            val a = repo.getArea(areaId) ?: return@launch
-            repo.updateArea(a.copy(design = d.toJson()))
+            syncLock.withLock {
+                val a = repo.getArea(areaId) ?: return@withLock
+                repo.updateArea(a.copy(design = d.toJson()))
+                val walls = SketchSync.pushToSketches(repo, areaId, d, removed, unit)
+                if (d.items.any { it.wall in walls && !it.fromSketch }) {
+                    val linked = d.copy(items = d.items.map { if (it.wall in walls) it.copy(fromSketch = true) else it })
+                    withContext(Dispatchers.Main) {
+                        if (design == d) { design = linked; savedDesign = linked }
+                    }
+                    repo.updateArea(a.copy(design = linked.toJson()))
+                }
+            }
         }
     }
 

@@ -268,12 +268,23 @@ object DesignPlanner {
         l.copy(elevation = min(elevation, d.height - height), height = height)
     })
 
-    /** After a room size change, keeps every item inside its wall. */
-    private fun refit(d: RoomDesign): RoomDesign = relinkLofts(d.copy(items = d.items.map {
-        val wl = d.wallLength(it.wall)
-        val len = min(it.length, wl)
-        it.copy(length = len, offset = it.offset.coerceIn(0f, wl - len), height = min(it.height, d.height))
-    }))
+    /** After a room size change, keeps every item, door and window inside its wall. */
+    fun refit(d: RoomDesign): RoomDesign = relinkLofts(clampToRoom(d))
+
+    /** Like [refit] but leaves lofts exactly where they are (used for sizes read from wall sketches). */
+    fun clampToRoom(d: RoomDesign): RoomDesign = d.copy(
+        items = d.items.map {
+            val wl = d.wallLength(it.wall)
+            val len = min(it.length, wl)
+            it.copy(length = len, offset = it.offset.coerceIn(0f, wl - len), height = min(it.height, d.height))
+        },
+        openings = d.openings.map {
+            val wl = d.wallLength(it.wall)
+            val w = min(it.width, wl)
+            val h = min(it.height, d.height)
+            it.copy(width = w, offset = it.offset.coerceIn(0f, wl - w), height = h, sill = it.sill.coerceIn(0f, d.height - h))
+        },
+    )
 
     fun describe(i: DesignItem, feet: Boolean): String {
         val size = if (i.kind == FurnitureKind.BED) "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}"

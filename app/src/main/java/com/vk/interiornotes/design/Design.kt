@@ -74,6 +74,8 @@ data class DesignItem(
     val finish: Finish = kind.defaultFinish,
     /** Optional shape/style variant, e.g. "round", "arch", "oval", "rect" for mirrors. */
     val style: String? = null,
+    /** True when this item is drawn on its wall's sketch ([id] is the sketch shape's id), so the two stay in sync. */
+    val fromSketch: Boolean = false,
 ) {
     /** Front elevation area in sq.ft (how carpenters price wardrobes, lofts and dressers); beds by footprint. */
     val sqft: Double get() = if (kind == FurnitureKind.BED) (length / 304.8) * (depth / 304.8) else (length / 304.8) * (height / 304.8)
@@ -89,11 +91,30 @@ data class Box3(val x: Float, val y: Float, val z: Float, val w: Float, val d: F
 }
 
 @Serializable
+enum class OpeningKind(val label: String, val width: Float, val height: Float, val sill: Float) {
+    DOOR("Door", 900f, 2100f, 0f),
+    WINDOW("Window", 1200f, 1200f, 900f),
+}
+
+/** A door or window in [wall]: [offset] along the wall (same convention as [DesignItem.offset]), [sill] above the floor. */
+@Serializable
+data class Opening(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: OpeningKind,
+    val wall: Wall,
+    val offset: Float,
+    val width: Float,
+    val height: Float,
+    val sill: Float,
+)
+
+@Serializable
 data class RoomDesign(
     val width: Float = 3600f,
     val depth: Float = 3000f,
     val height: Float = 2900f,
     val items: List<DesignItem> = emptyList(),
+    val openings: List<Opening> = emptyList(),
 ) {
     fun wallLength(w: Wall): Float = if (w.alongX) width else depth
 
@@ -165,6 +186,17 @@ fun parseKind(s: String?): FurnitureKind? {
         k.contains("mirror") -> FurnitureKind.MIRROR
         k.contains("dress") || k.contains("vanity") -> FurnitureKind.DRESSER
         k.contains("bed") || Regex("""\b(cot|palang|takht)\b""").containsMatchIn(k) -> FurnitureKind.BED
+        else -> null
+    }
+}
+
+/** Door / window from a sketch label, e.g. "Window", "French window", "Main door", "Ventilator". */
+fun parseOpening(s: String?): OpeningKind? {
+    val k = s?.lowercase()?.trim() ?: return null
+    if (parseKind(k) == FurnitureKind.WINDOW_SEATING) return null
+    return when {
+        k.contains("door") || k.contains("entrance") || k.contains("entry") -> OpeningKind.DOOR
+        k.contains("window") || k.contains("ventilator") || k.contains("vent") -> OpeningKind.WINDOW
         else -> null
     }
 }

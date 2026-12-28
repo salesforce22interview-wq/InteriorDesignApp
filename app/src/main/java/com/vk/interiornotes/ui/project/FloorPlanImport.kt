@@ -147,11 +147,18 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                                             label = { Text("W") }, modifier = Modifier.width(90.dp), textStyle = MaterialTheme.typography.bodyMedium)
                                         OutlinedTextField(r.depth, { r.depth = it }, singleLine = true, keyboardOptions = num,
                                             label = { Text("D") }, modifier = Modifier.width(90.dp), textStyle = MaterialTheme.typography.bodyMedium)
+                                        val doors = r.original.openings.count { it.type.contains("door", true) }
+                                        val windows = r.original.openings.size - doors
+                                        val openings = listOfNotNull(
+                                            doors.takeIf { it > 0 }?.let { "$it door${if (it > 1) "s" else ""}" },
+                                            windows.takeIf { it > 0 }?.let { "$it window${if (it > 1) "s" else ""}" },
+                                        ).joinToString(", ")
                                         Text(
-                                            if (r.original.estimated) "est." else r.original.printed,
+                                            listOf(if (r.original.estimated) "est." else r.original.printed, openings)
+                                                .filter { it.isNotBlank() }.joinToString("\n"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
+                                            maxLines = 3,
                                         )
                                     }
                                 }
@@ -174,7 +181,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                         )
                         Toast.makeText(
                             context,
-                            "$created room(s) added, $updated updated with plan sizes. Open a room → 3D design.",
+                            "$created room(s) added, $updated updated with plan sizes, doors and windows. Each room has Wall A–D sketches linked to its 3D design.",
                             Toast.LENGTH_LONG,
                         ).show()
                         onClose()

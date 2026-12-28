@@ -94,6 +94,7 @@ class DesignRenderer(private val density: Float) {
             canvas.drawPath(poly(v, corners), fill)
             stroke.color = Color.argb(120, 92, 75, 59); stroke.strokeWidth = dp(1f)
             canvas.drawPath(poly(v, corners), stroke)
+            for (o in d.openings) if (o.wall == wall) drawOpening3D(canvas, v, d, o, n)
             val mid = corners.fold(floatArrayOf(0f, 0f, 0f)) { a, c -> floatArrayOf(a[0] + c[0] / 4, a[1] + c[1] / 4, a[2] + c[2] / 4) }
             wallLabels += "${wall.label} ${formatLen(d.wallLength(wall), feet)}" to v.pt(mid[0], mid[1], d.height * 0.92f)
         }
@@ -114,6 +115,57 @@ class DesignRenderer(private val density: Float) {
                 if (item.id == selectedId) accent else Color.parseColor("#343A40"), placed, small = true)
         }
         canvas.restore()
+    }
+
+    /** A door or window drawn flush on the inner face of its wall. */
+    private fun drawOpening3D(canvas: Canvas, v: View3D, d: RoomDesign, o: Opening, n: FloatArray) {
+        fun at(s: Float, z: Float): FloatArray = when (o.wall) {
+            Wall.BACK -> floatArrayOf(o.offset + s, 0f, z)
+            Wall.FRONT -> floatArrayOf(o.offset + s, d.depth, z)
+            Wall.LEFT -> floatArrayOf(0f, o.offset + s, z)
+            Wall.RIGHT -> floatArrayOf(d.width, o.offset + s, z)
+        }
+        fun quad(s0: Float, z0: Float, s1: Float, z1: Float) = poly(v, listOf(at(s0, z0), at(s1, z0), at(s1, z1), at(s0, z1)))
+        fun seg(s0: Float, z0: Float, s1: Float, z1: Float) {
+            val a = at(s0, z0); val b = at(s1, z1)
+            line(canvas, v.pt(a[0], a[1], a[2]), v.pt(b[0], b[1], b[2]))
+        }
+        val w = o.width
+        val z0 = o.sill
+        val z1 = o.sill + o.height
+        val frame = 50f
+        stroke.pathEffect = null
+        when (o.kind) {
+            OpeningKind.WINDOW -> {
+                fill.color = shade(Color.parseColor("#E9E4DC"), n)
+                canvas.drawPath(quad(0f, z0, w, z1), fill)
+                fill.color = shade(Color.parseColor("#BFDCEB"), n)
+                canvas.drawPath(quad(frame, z0 + frame, w - frame, z1 - frame), fill)
+                stroke.color = Color.parseColor("#5D6D7E"); stroke.strokeWidth = dp(1.3f)
+                canvas.drawPath(quad(0f, z0, w, z1), stroke)
+                canvas.drawPath(quad(frame, z0 + frame, w - frame, z1 - frame), stroke)
+                val panes = max(2, (w / 600f).roundToInt())
+                stroke.strokeWidth = dp(1f)
+                for (k in 1 until panes) { val s = frame + (w - 2 * frame) * k / panes; seg(s, z0 + frame, s, z1 - frame) }
+                stroke.color = Color.argb(160, 255, 255, 255); stroke.strokeWidth = dp(1.4f)
+                seg(w * 0.2f, z0 + o.height * 0.35f, w * 0.38f, z0 + o.height * 0.7f)
+                // Sill ledge
+                stroke.color = Color.parseColor("#8D7B68"); stroke.strokeWidth = dp(2.2f)
+                seg(-40f, z0, w + 40f, z0)
+            }
+            OpeningKind.DOOR -> {
+                fill.color = shade(Color.parseColor("#6E4B32"), n)
+                canvas.drawPath(quad(0f, z0, w, z1), fill)
+                fill.color = shade(Color.parseColor("#A47551"), n)
+                canvas.drawPath(quad(frame, z0, w - frame, z1 - frame), fill)
+                stroke.color = Color.argb(170, 40, 30, 20); stroke.strokeWidth = dp(1f)
+                canvas.drawPath(quad(0f, z0, w, z1), stroke)
+                canvas.drawPath(quad(frame * 2.5f, z0 + o.height * 0.55f, w - frame * 2.5f, z1 - frame * 3f), stroke)
+                canvas.drawPath(quad(frame * 2.5f, z0 + frame * 3f, w - frame * 2.5f, z0 + o.height * 0.45f), stroke)
+                stroke.color = Color.parseColor("#D4AF37"); stroke.strokeWidth = dp(2.4f)
+                seg(w - frame * 2.2f, z0 + 980f, w - frame * 2.2f - 120f, z0 + 980f)
+            }
+        }
     }
 
     private fun line(c: Canvas, a: PointF, b: PointF) = c.drawLine(a.x, a.y, b.x, b.y, stroke)
@@ -486,6 +538,8 @@ class DesignRenderer(private val density: Float) {
         placeLabel(canvas, Wall.RIGHT.label, room.right + dp(16f), room.centerY(), Color.parseColor("#868E96"), mutableListOf(), small = true)
         canvas.restore()
 
+        for (o in d.openings) drawOpeningPlan(canvas, v, d, o, feet, placed)
+
         val ordered = d.items.sortedBy { if (it.kind == FurnitureKind.LOFT) 1 else 0 }
         for (i in ordered) {
             val b = d.box(i)
@@ -526,6 +580,57 @@ class DesignRenderer(private val density: Float) {
             }
         }
         canvas.restore()
+    }
+
+    /** Window: glazed gap in the wall line. Door: gap with the leaf and its swing into the room. */
+    private fun drawOpeningPlan(canvas: Canvas, v: PlanView, d: RoomDesign, o: Opening, feet: Boolean, placed: MutableList<RectF>) {
+        val (ax, ay, bx, by) = when (o.wall) {
+            Wall.BACK -> listOf(o.offset, 0f, o.offset + o.width, 0f)
+            Wall.FRONT -> listOf(o.offset, d.depth, o.offset + o.width, d.depth)
+            Wall.LEFT -> listOf(0f, o.offset, 0f, o.offset + o.width)
+            Wall.RIGHT -> listOf(d.width, o.offset, d.width, o.offset + o.width)
+        }
+        val x1 = v.sx(ax); val y1 = v.sy(ay); val x2 = v.sx(bx); val y2 = v.sy(by)
+        stroke.pathEffect = null
+        stroke.strokeCap = Paint.Cap.BUTT
+        stroke.color = Color.parseColor("#F4EEE6"); stroke.strokeWidth = dp(6f)
+        canvas.drawLine(x1, y1, x2, y2, stroke)
+        val labelAt: PointF
+        when (o.kind) {
+            OpeningKind.WINDOW -> {
+                stroke.color = Color.parseColor("#4A78A8"); stroke.strokeWidth = dp(1.4f)
+                val off = dp(2.2f)
+                val (nx, ny) = if (o.wall.alongX) 0f to off else off to 0f
+                canvas.drawLine(x1 - nx, y1 - ny, x2 - nx, y2 - ny, stroke)
+                canvas.drawLine(x1 + nx, y1 + ny, x2 + nx, y2 + ny, stroke)
+                canvas.drawLine(x1, y1, x2, y2, stroke)
+                val inward = dp(16f)
+                labelAt = when (o.wall) {
+                    Wall.BACK -> PointF((x1 + x2) / 2, y1 + inward)
+                    Wall.FRONT -> PointF((x1 + x2) / 2, y1 - inward)
+                    Wall.LEFT -> PointF(x1 + inward * 2.4f, (y1 + y2) / 2)
+                    Wall.RIGHT -> PointF(x1 - inward * 2.4f, (y1 + y2) / 2)
+                }
+            }
+            OpeningKind.DOOR -> {
+                val r = o.width * v.scale
+                val (start, leafX, leafY) = when (o.wall) {
+                    Wall.BACK -> Triple(0f, x1, y1 + r)
+                    Wall.FRONT -> Triple(270f, x1, y1 - r)
+                    Wall.LEFT -> Triple(0f, x1 + r, y1)
+                    Wall.RIGHT -> Triple(90f, x1 - r, y1)
+                }
+                stroke.color = Color.parseColor("#7A5235"); stroke.strokeWidth = dp(2f)
+                canvas.drawLine(x1, y1, leafX, leafY, stroke)
+                stroke.color = Color.argb(150, 122, 82, 53); stroke.strokeWidth = dp(1f)
+                stroke.pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(3f)), 0f)
+                canvas.drawArc(RectF(x1 - r, y1 - r, x1 + r, y1 + r), start, 90f, false, stroke)
+                stroke.pathEffect = null
+                labelAt = PointF((x1 + leafX + x2) / 3 + (leafX - x1) * 0.1f, (y1 + leafY + y2) / 3 + (leafY - y1) * 0.1f)
+            }
+        }
+        stroke.strokeCap = Paint.Cap.BUTT
+        placeLabel(canvas, "${o.kind.label} ${formatLen(o.width, feet)}", labelAt.x, labelAt.y, Color.parseColor("#4A78A8").takeIf { o.kind == OpeningKind.WINDOW } ?: Color.parseColor("#7A5235"), placed, small = true)
     }
 
     private fun drawBedPlanDetail(canvas: Canvas, i: DesignItem, r: RectF) {

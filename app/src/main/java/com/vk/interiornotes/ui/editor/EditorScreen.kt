@@ -338,7 +338,7 @@ private fun SketchCanvas(vm: EditorViewModel) {
             onClick = { zoom = 1f; pan = Offset.Zero },
             modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
                 .background(Color.White.copy(alpha = 0.85f), RoundedCornerShape(50)),
-        ) { Icon(Icons.Default.ZoomOutMap, "Fit to screen") }
+        ) { Icon(Icons.Default.ZoomOutMap, "Fit to screen", tint = Color(0xFF1F3A5F)) }
     }
 }
 

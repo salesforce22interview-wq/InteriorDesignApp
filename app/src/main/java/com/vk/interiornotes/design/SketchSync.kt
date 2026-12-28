@@ -1,0 +1,288 @@
+package com.vk.interiornotes.design
+
+import com.vk.interiornotes.data.RequirementEntity
+import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.sketch.DimensionEl
+import com.vk.interiornotes.sketch.Drawing
+import com.vk.interiornotes.sketch.Element
+import com.vk.interiornotes.sketch.Geometry
+import com.vk.interiornotes.sketch.LengthUnit
+import com.vk.interiornotes.sketch.Measurement
+import com.vk.interiornotes.sketch.Pt
+import com.vk.interiornotes.sketch.ShapeEl
+import com.vk.interiornotes.sketch.mmPerUnit
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Keeps a room's wall sketches and its 3D design in step.
+ *
+ * Each wall sketch is an elevation seen from inside the room: the largest closed 4-sided shape is the wall,
+ * and every labelled box inside it ("Window", "Door", "Wardrobe", "Loft"...) is placed on that wall in 3D at
+ * its measured size and position. Sketch shape ids double as 3D item / opening ids, which is how edits made
+ * in 3D find their way back to the right box on the right sketch.
+ */
+object SketchSync {
+
+    class WallSketch(
+        val requirement: RequirementEntity,
+        val wall: Wall,
+        val drawing: Drawing,
+        val host: ShapeEl,
+        val lengthMm: Float,
+        val heightMm: Float,
+    ) {
+        val hb: FloatArray = Geometry.bounds(host.points)
+        val pxW: Float get() = hb[2] - hb[0]
+        val pxH: Float get() = hb[3] - hb[1]
+
+        /** Labelled boxes drawn inside the wall. */
+        val inner: List<ShapeEl> by lazy {
+            drawing.elements.filterIsInstance<ShapeEl>().filter { s ->
+                s.id != host.id && s.closed && s.points.size == 4 && s.label.isNotBlank() &&
+                    Geometry.centroid(s.points).let { c -> c.x in hb[0]..hb[2] && c.y in hb[1]..hb[3] }
+            }
+        }
+    }
+
+    data class Placement(val left: Float, val width: Float, val bottom: Float, val height: Float)
+
+    private val WORD_WALLS = listOf(
+        Regex("""\b(back|rear)\b""") to Wall.BACK,
+        Regex("""\b(front|entrance|entry)\b""") to Wall.FRONT,
+        Regex("""\bleft\b""") to Wall.LEFT,
+        Regex("""\bright\b""") to Wall.RIGHT,
+    )
+    private val LETTER = Regex("""\bwall\s*([a-d])\b""")
+
+    /** "Wall A" is the back wall, then clockwise: B right, C front (entrance), D left. Direction words win. */
+    fun wallFor(title: String): Wall? {
+        val t = title.lowercase()
+        WORD_WALLS.firstOrNull { it.first.containsMatchIn(t) }?.let { return it.second }
+        return when (LETTER.find(t)?.groupValues?.get(1)) {
+            "a" -> Wall.BACK
+            "b" -> Wall.RIGHT
+            "c" -> Wall.FRONT
+            "d" -> Wall.LEFT
+            else -> null
+        }
+    }
+
+    fun titleFor(wall: Wall): String = when (wall) {
+        Wall.BACK -> "Wall A (Back)"
+        Wall.RIGHT -> "Wall B (Right)"
+        Wall.FRONT -> "Wall C (Front)"
+        Wall.LEFT -> "Wall D (Left)"
+    }
+
+    private fun isHorizontal(a: Pt, b: Pt) = abs(b.x - a.x) >= abs(b.y - a.y)
+
+    /** The size typed on any horizontal (or vertical) edge of [s]. */
+    fun measured(s: ShapeEl, horizontal: Boolean): Float? = s.edgeSizes.entries.sortedBy { it.key }.firstNotNullOfOrNull { (i, m) ->
+        if (i >= s.edgeCount) return@firstNotNullOfOrNull null
+        val (a, b) = s.edge(i)
+        if (isHorizontal(a, b) == horizontal) m.toMillimetres()?.toFloat()?.takeIf { it > 0f } else null
+    }
+
+    private fun isFurnitureOrOpening(label: String) = parseKind(label) != null || parseOpening(label) != null
+
+    fun wallSketch(r: RequirementEntity, wall: Wall): WallSketch? {
+        val d = Drawing.fromJson(r.drawingJson)
+        val host = d.elements.filterIsInstance<ShapeEl>()
+            .filter { it.closed && it.points.size == 4 && !isFurnitureOrOpening(it.label) }
+            .maxByOrNull { abs(Geometry.signedArea(it.points)) } ?: return null
+        val b = Geometry.bounds(host.points)
+        val pxW = b[2] - b[0]
+        val pxH = b[3] - b[1]
+        if (pxW < 4f || pxH < 4f) return null
+        val scale = d.mmPerUnit()?.toFloat()
+        val len = measured(host, true) ?: scale?.times(pxW) ?: return null
+        val h = measured(host, false) ?: scale?.times(pxH) ?: return null
+        return WallSketch(r, wall, d, host, len, h)
+    }
+
+    /** One sketch per wall: a clean sketch beats a photo trace, then the most recently edited. */
+    fun pickWalls(reqs: List<RequirementEntity>): List<WallSketch> = reqs
+        .filterNot { it.isReference }
+        .mapNotNull { r -> wallFor(r.title)?.let { wallSketch(r, it) } }
+        .groupBy { it.wall }
+        .map { (_, list) -> list.sortedWith(compareBy({ it.requirement.photoPath != null }, { -it.requirement.updatedAt })).first() }
+
+    suspend fun wallSketches(repo: Repository, areaId: Long): List<WallSketch> = pickWalls(repo.listRequirements(areaId))
+
+    /** Where [s] sits on the wall in mm; typed sizes and gap lines win over the drawn geometry. */
+    fun placement(ws: WallSketch, s: ShapeEl): Placement {
+        val kx = ws.lengthMm / ws.pxW
+        val ky = ws.heightMm / ws.pxH
+        val hb = ws.hb
+        val sb = Geometry.bounds(s.points)
+        val w = (measured(s, true) ?: ((sb[2] - sb[0]) * kx)).coerceIn(50f, ws.lengthMm)
+        val h = (measured(s, false) ?: ((sb[3] - sb[1]) * ky)).coerceIn(50f, ws.heightMm)
+        val gaps = ws.drawing.elements.filterIsInstance<DimensionEl>().filter { it.ownerShapeId == s.id && it.size != null }
+        val tolX = ws.pxW * 0.02f + 1f
+        val tolY = ws.pxH * 0.02f + 1f
+        fun gap(pred: (DimensionEl) -> Boolean) = gaps.firstOrNull(pred)?.size?.toMillimetres()?.toFloat()
+        fun horiz(g: DimensionEl) = isHorizontal(g.a, g.b)
+        val left = gap { horiz(it) && abs(min(it.a.x, it.b.x) - hb[0]) <= tolX }
+            ?: gap { horiz(it) && abs(max(it.a.x, it.b.x) - hb[2]) <= tolX }?.let { ws.lengthMm - it - w }
+            ?: ((sb[0] - hb[0]) * kx)
+        val bottom = gap { !horiz(it) && abs(max(it.a.y, it.b.y) - hb[3]) <= tolY }
+            ?: gap { !horiz(it) && abs(min(it.a.y, it.b.y) - hb[1]) <= tolY }?.let { ws.heightMm - it - h }
+            ?: ((hb[3] - sb[3]) * ky)
+        return Placement(
+            left.coerceIn(0f, max(0f, ws.lengthMm - w)), w,
+            bottom.coerceIn(0f, max(0f, ws.heightMm - h)), h,
+        )
+    }
+
+    private fun defaultDepth(k: FurnitureKind) = k.depth
+
+    /**
+     * Rebuilds [current] from the wall sketches: room size from the measured walls, and every labelled box as a
+     * door, window or piece of furniture. Items added only in 3D (not yet on a sketch) are kept.
+     */
+    fun derive(walls: List<WallSketch>, current: RoomDesign): RoomDesign {
+        if (walls.isEmpty()) return current
+        val byWall = walls.associateBy { it.wall }
+        val width = (byWall[Wall.BACK]?.lengthMm ?: byWall[Wall.FRONT]?.lengthMm ?: current.width).coerceIn(1200f, 15000f)
+        val depth = (byWall[Wall.LEFT]?.lengthMm ?: byWall[Wall.RIGHT]?.lengthMm ?: current.depth).coerceIn(1200f, 15000f)
+        val height = walls.maxOf { it.heightMm }.coerceIn(2100f, 6000f)
+        val prev = current.items.associateBy { it.id }
+        val items = mutableListOf<DesignItem>()
+        val openings = mutableListOf<Opening>()
+        for (ws in walls) {
+            val wl = if (ws.wall.alongX) width else depth
+            val sx = wl / ws.lengthMm
+            for (s in ws.inner) {
+                val p = placement(ws, s)
+                val len = (p.width * sx).coerceIn(50f, wl)
+                val left = (p.left * sx).coerceIn(0f, max(0f, wl - len))
+                val offset = if (ws.wall.leftIsLow) left else wl - left - len
+                val h = min(p.height, height)
+                val elevation = p.bottom.coerceIn(0f, max(0f, height - h))
+                val kind = parseKind(s.label)
+                val opening = if (kind == null) parseOpening(s.label) else null
+                when {
+                    kind != null -> {
+                        val old = prev[s.id]
+                        items += DesignItem(
+                            id = s.id, kind = kind, wall = ws.wall, offset = offset, length = len,
+                            depth = old?.depth ?: defaultDepth(kind), height = h, elevation = elevation,
+                            finish = old?.finish ?: kind.defaultFinish, style = old?.style, fromSketch = true,
+                        )
+                    }
+                    opening != null -> openings += Opening(
+                        id = s.id, kind = opening, wall = ws.wall, offset = offset, width = len, height = h, sill = elevation,
+                    )
+                }
+            }
+        }
+        val derivedIds = items.map { it.id }.toSet()
+        val kept = current.items.filter { it.id !in derivedIds && (!it.fromSketch || it.wall !in byWall) }
+        val keptOpenings = current.openings.filter { it.wall !in byWall }
+        val ordered = current.items.mapNotNull { old -> items.firstOrNull { it.id == old.id } ?: kept.firstOrNull { it.id == old.id } } +
+            items.filter { n -> current.items.none { it.id == n.id } }
+        val next = current.copy(width = width, depth = depth, height = height, items = ordered, openings = keptOpenings + openings)
+        return DesignPlanner.clampToRoom(next)
+    }
+
+    fun measurement(mm: Float, unit: LengthUnit): Measurement = FloorPlan.measurement(mm, unit)
+
+    private fun gapLines(shapeId: String, sb: FloatArray, hb: FloatArray, kx: Float, ky: Float, unit: LengthUnit): List<Element> {
+        val cx = sb[0] + (sb[2] - sb[0]) * 0.25f
+        val cy = sb[1] + (sb[3] - sb[1]) * 0.25f
+        val minGap = 6f
+        return buildList {
+            if (sb[1] - hb[1] > minGap) add(DimensionEl(a = Pt(cx, hb[1]), b = Pt(cx, sb[1]), size = measurement((sb[1] - hb[1]) / ky, unit), ownerShapeId = shapeId))
+            if (hb[3] - sb[3] > minGap) add(DimensionEl(a = Pt(cx, sb[3]), b = Pt(cx, hb[3]), size = measurement((hb[3] - sb[3]) / ky, unit), ownerShapeId = shapeId))
+            if (sb[0] - hb[0] > minGap) add(DimensionEl(a = Pt(hb[0], cy), b = Pt(sb[0], cy), size = measurement((sb[0] - hb[0]) / kx, unit), ownerShapeId = shapeId))
+            if (hb[2] - sb[2] > minGap) add(DimensionEl(a = Pt(sb[2], cy), b = Pt(hb[2], cy), size = measurement((hb[2] - sb[2]) / kx, unit), ownerShapeId = shapeId))
+        }
+    }
+
+    /** Sets every measured horizontal (or vertical) edge of [s] to [mm], or the first such edge when none is measured. */
+    private fun withSize(s: ShapeEl, horizontal: Boolean, mm: Float, unit: LengthUnit): ShapeEl {
+        val current = measured(s, horizontal)
+        if (current != null && abs(current - mm) <= 2f) return s
+        val edges = (0 until s.edgeCount).filter { val (a, b) = s.edge(it); isHorizontal(a, b) == horizontal }
+        if (edges.isEmpty()) return s
+        val measuredEdges = edges.filter { it in s.edgeSizes }.ifEmpty { listOf(edges.first()) }
+        return s.copy(edgeSizes = s.edgeSizes + measuredEdges.associateWith { measurement(mm, unit) })
+    }
+
+    private data class Target(val id: String, val label: String, val wall: Wall, val offset: Float, val length: Float, val bottom: Float, val height: Float)
+
+    /**
+     * Writes the 3D design's furniture, doors and windows on [ws]'s wall back into its sketch: boxes are moved /
+     * resized to the 3D positions with fresh sizes and gap lines, new 3D items get a labelled box, and boxes of
+     * items that were deleted in 3D or moved to another wall are removed. Untouched boxes stay exactly as drawn.
+     */
+    fun writeBack(ws: WallSketch, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit): Drawing {
+        val wl = d.wallLength(ws.wall)
+        val host = withSize(withSize(ws.host, true, wl, unit), false, d.height, unit)
+        val hostChanged = host != ws.host
+        val ws2 = WallSketch(ws.requirement, ws.wall, ws.drawing.copy(elements = ws.drawing.elements.map { if (it.id == host.id) host else it }), host, wl, d.height)
+        val kx = ws2.pxW / wl
+        val ky = ws2.pxH / d.height
+        val hb = ws2.hb
+
+        val targets = d.items.filter { it.wall == ws.wall }.map { Target(it.id, it.kind.label, it.wall, it.offset, it.length, it.elevation, it.height) } +
+            d.openings.filter { it.wall == ws.wall }.map { Target(it.id, it.kind.label, it.wall, it.offset, it.width, it.sill, it.height) }
+        val otherWallIds = (d.items.filter { it.wall != ws.wall }.map { it.id } + d.openings.filter { it.wall != ws.wall }.map { it.id }).toSet()
+        val drop = removedIds + otherWallIds
+
+        var elements = ws2.drawing.elements.filterNot { el ->
+            el.id in drop || (el is DimensionEl && el.ownerShapeId != null && el.ownerShapeId in drop)
+        }
+        for (t in targets) {
+            val left = if (ws.wall.leftIsLow) t.offset else wl - t.offset - t.length
+            val existing = elements.firstOrNull { it.id == t.id } as? ShapeEl
+            if (existing != null && !hostChanged) {
+                val p = placement(ws2, existing)
+                if (abs(p.left - left) <= 3f && abs(p.width - t.length) <= 3f && abs(p.bottom - t.bottom) <= 3f && abs(p.height - t.height) <= 3f) continue
+            }
+            val x1 = hb[0] + left * kx
+            val y2 = hb[3] - t.bottom * ky
+            val pts = Geometry.rect(Pt(x1, y2 - t.height * ky), Pt(x1 + t.length * kx, y2))
+            val shape = ShapeEl(
+                id = t.id, points = pts, closed = true, label = existing?.label ?: t.label,
+                edgeSizes = mapOf(0 to measurement(t.length, unit), 1 to measurement(t.height, unit)),
+            )
+            val sb = Geometry.bounds(pts)
+            elements = elements.filterNot { it.id == t.id || (it is DimensionEl && it.ownerShapeId == t.id) } +
+                shape + gapLines(t.id, sb, hb, kx, ky, unit)
+        }
+        return ws2.drawing.copy(elements = elements)
+    }
+
+    /** A blank elevation sketch of [wall] with the wall outline and every door / window / item on it. */
+    fun newWallDrawing(wall: Wall, d: RoomDesign, unit: LengthUnit): Drawing {
+        val wl = d.wallLength(wall)
+        val pageW = Drawing.BLANK_WIDTH
+        val pageH = Drawing.BLANK_HEIGHT
+        val margin = 90f
+        val k = min((pageW - 2 * margin) / wl, (pageH * 0.6f) / d.height)
+        val w = wl * k
+        val h = d.height * k
+        val x1 = (pageW - w) / 2
+        val y1 = (pageH - h) / 2
+        val host = ShapeEl(
+            points = Geometry.rect(Pt(x1, y1), Pt(x1 + w, y1 + h)), closed = true, label = "Wall",
+            edgeSizes = mapOf(0 to measurement(wl, unit), 1 to measurement(d.height, unit)),
+        )
+        val base = Drawing(elements = listOf(host))
+        val ws = WallSketch(RequirementEntity(areaId = 0, title = titleFor(wall)), wall, base, host, wl, d.height)
+        return writeBack(ws, d, emptySet(), unit)
+    }
+
+    /** Pushes the design into every wall sketch of the room; returns the walls that have a sketch. */
+    suspend fun pushToSketches(repo: Repository, areaId: Long, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit): Set<Wall> {
+        val walls = wallSketches(repo, areaId)
+        for (ws in walls) {
+            val updated = writeBack(ws, d, removedIds, unit)
+            if (updated != ws.drawing) repo.updateRequirement(ws.requirement.copy(drawingJson = updated.toJson()))
+        }
+        return walls.map { it.wall }.toSet()
+    }
+}

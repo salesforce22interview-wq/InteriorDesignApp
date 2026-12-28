@@ -99,6 +99,7 @@ class WalkthroughTest {
             tap("3D view")
             pause(1500)
             tapDesc("Back")
+            pause(1500)
         }
 
         // ---------- Sketch with measurements ----------

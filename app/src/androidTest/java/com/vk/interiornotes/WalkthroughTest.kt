@@ -176,7 +176,7 @@ class WalkthroughTest {
         runCatching {
             File(context.filesDir, "$name.xml").outputStream().use { device.dumpWindowHierarchy(it) }
             device.takeScreenshot(File(context.filesDir, "$name.png"))
-            File(context.filesDir, "$name.semantics.txt").writeText(semanticsTree(onRoot(useUnmergedTree = true).fetchSemanticsNode()))
+            File(context.filesDir, "$name.semantics.txt").writeText(semanticsTree(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode()))
         }.onFailure { Log.e(TAG, "could not dump $name: ${it.message}") }
     }
 

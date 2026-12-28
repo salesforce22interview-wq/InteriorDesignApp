@@ -107,10 +107,12 @@ read upright (0 when they already do).
 Reply only with JSON: {"rotation":0,"rooms":[...]}
 """.trimIndent()
 
-    /** Second pass: one room, zoomed in, outlined in magenta on the crop. */
-    fun roomPrompt(r: Room): String = """
-This is a zoomed-in part of a floor plan. The room "${r.name}"${if (r.printed.isNotBlank()) " (printed size ${r.printed})" else ""} is
-outlined with a thin MAGENTA rectangle. Parts of the neighbouring rooms are visible; describe only the outlined room.
+    /** Second pass: several rooms in one request, one zoomed-in image each, the room outlined in magenta. */
+    fun roomsPrompt(rooms: List<Room>): String = """
+You get ${rooms.size} images, in this order. Each is a zoomed-in part of the same floor plan, with one room outlined by
+a thin MAGENTA rectangle:
+${rooms.mapIndexed { i, r -> "${i + 1}. \"${r.name}\"" + (if (r.printed.isNotBlank()) " (printed size ${r.printed})" else "") }.joinToString("\n")}
+Parts of the neighbouring rooms are visible; for each image describe only the outlined room.
 How to read it:
 - Walls are thick dark (or hatched) lines, or two thin parallel lines with a blank strip between them. Coloured
   squares are columns (still wall).
@@ -120,8 +122,9 @@ How to read it:
 - A window has no arc: 2-3 thin parallel lines (often lighter or blue) running inside the wall thickness. A
   ventilator is a short window, mostly in toilets and kitchens.
 
-Return:
-- box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 on THIS image: the room's floor up to the inner faces of
+For each image return:
+- image: its number (1, 2, ...)
+- box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 on THAT image: the room's floor up to the inner faces of
   its walls (the magenta rectangle is only a first guess; correct it).
 - printed: the room's size text as printed, if visible.
 - sides: for "top", "right", "bottom" and "left" of the room (as seen on this image):
@@ -131,8 +134,26 @@ Return:
     where from / to are where the opening starts and ends along that side of box_2d: 0 = the left end (top and
     bottom sides) or the top end (left and right sides), 1 = the other end.
 
-Reply only with JSON: {"box_2d":[...],"printed":"...","sides":{"top":{"wall":true,"openings":[]},"right":{...},"bottom":{...},"left":{...}}}
+Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides":{"top":{"wall":true,"openings":[]},"right":{...},"bottom":{...},"left":{...}}}, ...]}
 """.trimIndent()
+
+    /** The batched second-pass answer: one read per room of the request (null where it is missing). */
+    fun parseRoomReads(answer: String, count: Int): List<RoomRead?> {
+        val start = answer.indexOfFirst { it == '{' || it == '[' }
+        if (start < 0) return List(count) { null }
+        val text = answer.substring(start)
+        val root = runCatching { json.parseToJsonElement(text) }.getOrNull() ?: closeTruncated(text) ?: return List(count) { null }
+        val list = when (root) {
+            is JsonArray -> root
+            is JsonObject -> root["rooms"] as? JsonArray
+                ?: (if ("sides" in root || "box_2d" in root) JsonArray(listOf(root)) else null)
+                ?: root.values.firstOrNull { it is JsonArray } as? JsonArray
+                ?: JsonArray(listOf(root))
+            else -> return List(count) { null }
+        }.mapNotNull { it as? JsonObject }
+        val byNumber = list.mapNotNull { o -> o.num("image", "index").roundToInt().takeIf { it in 1..count }?.let { it - 1 to o } }.toMap()
+        return List(count) { i -> (byNumber[i] ?: list.getOrNull(i).takeIf { byNumber.isEmpty() })?.let(::roomRead) }
+    }
 
     /** The second pass's answer for one room: [box] on the crop (0-1000), and per side its wall and openings. */
     data class RoomRead(val box: List<Float>, val printed: String, val sides: Map<String, SideRead>)
@@ -141,11 +162,9 @@ Reply only with JSON: {"box_2d":[...],"printed":"...","sides":{"top":{"wall":tru
 
     private val sideNames = listOf("top", "right", "bottom", "left")
 
-    fun parseRoomRead(answer: String): RoomRead? {
-        val start = answer.indexOf('{')
-        if (start < 0) return null
-        val text = answer.substring(start)
-        val root = (runCatching { json.parseToJsonElement(text) }.getOrNull() ?: closeTruncated(text)) as? JsonObject ?: return null
+    fun parseRoomRead(answer: String): RoomRead? = parseRoomReads(answer, 1).single()
+
+    private fun roomRead(root: JsonObject): RoomRead {
         val sidesEl = root["sides"] as? JsonObject
         val sides = sideNames.associateWith { s ->
             val o = (sidesEl?.get(s) ?: root[s]) as? JsonObject ?: return@associateWith SideRead(true, emptyList())

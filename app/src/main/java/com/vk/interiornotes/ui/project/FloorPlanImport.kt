@@ -30,15 +30,12 @@ import com.vk.interiornotes.design.PlanVision
 import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.util.GeminiClient
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicInteger
+
+/** Vision model for floor plans: reads drawings far better than the light default model (free tier: 20 requests a day). */
+private const val PLAN_MODEL = "gemini-3.8-flash"
 
 private class PlanRead(val path: String, val w: Int, val h: Int, val rooms: List<FloorPlan.Room>)
 
@@ -65,18 +62,28 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
 
     suspend fun say(s: String) = withContext(Dispatchers.Main) { status = s }
 
-    /** Gemini call that waits and retries when the free quota per minute is used up. */
-    suspend fun ask(prompt: String, jpeg: ByteArray): String {
-        var attempt = 0
-        while (true) {
-            try {
-                return container.gemini.generate(prompt, image = jpeg, fast = false, timeoutMs = 120_000)
-            } catch (e: GeminiClient.AiException) {
-                val retry = e.message.orEmpty().let { it.contains("quota", true) || it.contains("busy", true) || it.contains("too long", true) }
-                if (!retry || ++attempt > 3) throw e
-                delay(8_000L * attempt)
+    /**
+     * Gemini call for the plan: the stronger vision model first, then the user's own model when that one is busy,
+     * missing or out of free requests for today. Short waits and retries cover the per-minute limit.
+     */
+    suspend fun ask(prompt: String, images: List<ByteArray>): String {
+        val models = listOf(PLAN_MODEL, container.prefs.aiModel).distinct()
+        var last: Exception? = null
+        for (model in models) {
+            var attempt = 0
+            while (true) {
+                try {
+                    return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 150_000, model = model)
+                } catch (e: GeminiClient.AiException) {
+                    last = e
+                    val nextModel = e.daily || e.code == 404 || e.code == 400 || e.code == 403
+                    if (nextModel || ++attempt > 2) break
+                    say("Gemini is busy, trying again…")
+                    delay(if (e.code == 429) 15_000L else 4_000L)
+                }
             }
         }
+        throw last ?: IllegalStateException("Gemini did not answer")
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -91,7 +98,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
 
                     say("Finding the rooms…")
                     val jpeg = GeminiClient.jpegForUpload(path, maxSide = 2000) ?: error("Could not read that image")
-                    var plan = FloorPlan.parse(ask(FloorPlan.PROMPT, jpeg))
+                    var plan = FloorPlan.parse(ask(FloorPlan.PROMPT, listOf(jpeg)))
                     if (plan.rooms.isEmpty()) error("No rooms found on that image. Try a clearer floor plan.")
                     if (plan.rotation != 0) {
                         PlanImage.rotate(path, plan.rotation)?.let { (rw, rh) ->
@@ -107,25 +114,19 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                             floatArrayOf(minOf(b[1], b[3]) / 1000f * w, minOf(b[0], b[2]) / 1000f * h, maxOf(b[1], b[3]) / 1000f * w, maxOf(b[0], b[2]) / 1000f * h)
                         }
                     }
-                    val crops = PlanImage.roomCrops(path, boxes)
-                    val done = AtomicInteger(0)
-                    val total = plan.rooms.size
-                    say("Reading each room up close… 0 of $total")
-                    val gate = Semaphore(2)
-                    val rooms = coroutineScope {
-                        plan.rooms.mapIndexed { i, r ->
-                            async {
-                                val crop = crops[i]
-                                val merged = if (crop == null) r else gate.withPermit {
-                                    runCatching {
-                                        FloorPlan.parseRoomRead(ask(FloorPlan.roomPrompt(r), crop.jpeg))
-                                            ?.let { FloorPlan.mergeRoomRead(r, it, crop.rect, w.toFloat(), h.toFloat(), mask) }
-                                    }.getOrNull() ?: r
-                                }
-                                say("Reading each room up close… ${done.incrementAndGet()} of $total")
-                                merged
-                            }
-                        }.awaitAll()
+                    val crops = PlanImage.roomCrops(path, boxes, side = 768)
+                    say("Reading the rooms up close…")
+                    val rooms = plan.rooms.toMutableList()
+                    val batches = rooms.indices.filter { crops[it] != null }.chunked(8)
+                    for ((n, batch) in batches.withIndex()) {
+                        if (batches.size > 1) say("Reading the rooms up close… part ${n + 1} of ${batches.size}")
+                        val reads = runCatching {
+                            FloorPlan.parseRoomReads(ask(FloorPlan.roomsPrompt(batch.map { rooms[it] }), batch.map { crops[it]!!.jpeg }), batch.size)
+                        }.getOrElse { List(batch.size) { null } }
+                        batch.forEachIndexed { k, i ->
+                            val rr = reads[k] ?: return@forEachIndexed
+                            rooms[i] = runCatching { FloorPlan.mergeRoomRead(rooms[i], rr, crops[i]!!.rect, w.toFloat(), h.toFloat(), mask) }.getOrDefault(rooms[i])
+                        }
                     }
                     PlanRead(path, w, h, rooms)
                 }
@@ -155,8 +156,8 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                         Text(s, Modifier.padding(start = 12.dp))
                     }
                     Text(
-                        "Every room is read twice (whole plan, then zoomed in) so walls, doors and windows are placed accurately. " +
-                            "This can take 1–2 minutes.",
+                        "The whole plan is read first, then all rooms zoomed in, so walls, doors and windows are placed accurately. " +
+                            "Usually under a minute.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp),

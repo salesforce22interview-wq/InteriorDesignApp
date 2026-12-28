@@ -22,7 +22,8 @@ import java.util.Base64
 /** Thin REST client for Google Gemini (text and image prompts, JSON answers). Call from a background thread. */
 class GeminiClient(private val prefs: Prefs) {
 
-    class AiException(message: String) : Exception(message)
+    /** [code]: HTTP status (0 = network / answer problem); [daily]: the free requests-per-day limit is used up. */
+    class AiException(message: String, val code: Int = 0, val daily: Boolean = false) : Exception(message)
 
     val enabled: Boolean get() = prefs.aiKey.isNotBlank()
 
@@ -38,19 +39,20 @@ class GeminiClient(private val prefs: Prefs) {
         jsonAnswer: Boolean = true,
         fast: Boolean = true,
         timeoutMs: Int = 45_000,
+        images: List<ByteArray> = emptyList(),
+        model: String = prefs.aiModel,
     ): String {
         val key = prefs.aiKey.trim()
         if (key.isEmpty()) throw AiException("AI is off: add a Gemini API key in My business")
-        val model = prefs.aiModel
         val body = buildJsonObject {
             put("contents", buildJsonArray {
                 add(buildJsonObject {
                     put("role", "user")
                     put("parts", buildJsonArray {
-                        if (image != null) add(buildJsonObject {
+                        for (img in listOfNotNull(image) + images) add(buildJsonObject {
                             put("inlineData", buildJsonObject {
                                 put("mimeType", "image/jpeg")
-                                put("data", Base64.getEncoder().encodeToString(image))
+                                put("data", Base64.getEncoder().encodeToString(img))
                             })
                         })
                         add(buildJsonObject { put("text", prompt) })
@@ -80,15 +82,18 @@ class GeminiClient(private val prefs: Prefs) {
                 val apiMsg = runCatching {
                     json.parseToJsonElement(text).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
                 }.getOrNull().orEmpty()
+                val daily = code == 429 && (text.contains("PerDay", true) || apiMsg.contains("per day", true))
                 throw AiException(
                     when {
                         code == 400 && apiMsg.contains("API key", true) -> "Gemini API key is not valid. Check it in My business"
                         code == 403 -> "Gemini key not allowed: $apiMsg"
                         code == 404 -> "Model \"$model\" isn't available for this key. Set the model to $DEFAULT_AI_MODEL in My business"
+                        daily -> "Gemini's free daily limit for $model is used up (resets at 1:30 PM India time)"
                         code == 429 -> "Gemini free quota used up for now. Try again in a minute"
                         code >= 500 -> "Gemini is busy (HTTP $code). Try again"
                         else -> apiMsg.ifBlank { "HTTP $code" }
                     },
+                    code, daily,
                 )
             }
             val root = json.parseToJsonElement(text).jsonObject

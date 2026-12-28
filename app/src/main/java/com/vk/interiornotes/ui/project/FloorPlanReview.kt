@@ -131,6 +131,7 @@ fun FloorPlanReview(
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var canvas by remember { mutableStateOf(IntSize.Zero) }
+    var moveCount by remember { mutableIntStateOf(0) }
     val unit = if (feet) "ft" else "mm"
     val image by produceState<ImageBitmap?>(null, imagePath) {
         value = withContext(Dispatchers.IO) {
@@ -173,6 +174,29 @@ fun FloorPlanReview(
         if (f <= 0f) return
         val ip = Offset((p.x - left) / f, (p.y - top) / f)
         val tol = 18f / (f * zoom)
+        val sel = edits.getOrNull(selRoom)
+        val selB = sel?.let(::box)
+        val moving = selOpening
+        if (sel != null && selB != null && moving != null && moving in sel.openings) {
+            val reach = max(tol * 1.5f, min(selB[2] - selB[0], selB[3] - selB[1]) * 0.12f)
+            val near = listOf(
+                "top" to kotlin.math.abs(ip.y - selB[1]), "bottom" to kotlin.math.abs(ip.y - selB[3]),
+                "left" to kotlin.math.abs(ip.x - selB[0]), "right" to kotlin.math.abs(ip.x - selB[2]),
+            ).filter { (s, d) ->
+                d <= reach && if (s == "top" || s == "bottom") ip.x in selB[0] - reach..selB[2] + reach else ip.y in selB[1] - reach..selB[3] + reach
+            }.minByOrNull { it.second }
+            if (near != null) {
+                val s = near.first
+                val frac = if (s == "top" || s == "bottom") (ip.x - selB[0]) / (selB[2] - selB[0]) else (ip.y - selB[1]) / (selB[3] - selB[1])
+                val len = sel.sideLength(s)
+                moving.side = s
+                moving.width = min(moving.width, len)
+                moving.offset = (frac * len - moving.width / 2).coerceIn(0f, max(0f, len - moving.width))
+                if (s in sel.open) sel.open = sel.open - s
+                moveCount++
+                return
+            }
+        }
         for ((i, r) in edits.withIndex()) {
             val b = box(r) ?: continue
             for (o in r.openings) {
@@ -297,6 +321,11 @@ fun FloorPlanReview(
                         }
                     }
                     Text("Doors and windows", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        if (selOpening != null) "Tip: now tap the plan on this room's wall where the ${if (selOpening!!.isDoor) "door" else "window"} really is; it moves there."
+                        else "Tap a door or window (on the plan or below), then tap the spot on the wall where it really is.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    )
                     for (o in r.openings.toList()) {
                         val hot = o === selOpening
                         Column(
@@ -311,12 +340,13 @@ fun FloorPlanReview(
                                     o.side = SIDES[(SIDES.indexOf(o.side) + 1) % 4]
                                     o.offset = o.offset.coerceIn(0f, max(0f, r.sideLength(o.side) - o.width))
                                     selOpening = o
+                                    moveCount++
                                 }) { Text("Wall ${letter(o.side)}") }
                                 IconButton(onClick = { r.openings.remove(o); if (hot) selOpening = null }) { Icon(Icons.Filled.Delete, "Remove") }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumField(o.offset, feet, "From corner ($unit)", o to "o", Modifier.weight(1f)) { o.offset = it; selOpening = o }
-                                NumField(o.width, feet, "Width ($unit)", o to "w", Modifier.weight(1f)) { o.width = it; selOpening = o }
+                                NumField(o.offset, feet, "From corner ($unit)", listOf(o, "o", moveCount), Modifier.weight(1f)) { o.offset = it; selOpening = o }
+                                NumField(o.width, feet, "Width ($unit)", listOf(o, "w", moveCount), Modifier.weight(1f)) { o.width = it; selOpening = o }
                             }
                         }
                     }

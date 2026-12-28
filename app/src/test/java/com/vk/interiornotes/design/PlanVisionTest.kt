@@ -164,6 +164,18 @@ class PlanVisionTest {
         assertEquals(100f, m.box[1], 1f)
     }
 
+    @Test fun batchedReadsAreMatchedByImageNumber() {
+        val reads = FloorPlan.parseRoomReads(
+            """{"rooms":[{"image":2,"box_2d":[1,2,3,4],"sides":{"top":{"wall":false}}},
+                         {"image":1,"box_2d":[5,6,7,8],"sides":{"left":{"wall":true,"openings":[{"type":"door","from":0.1,"to":0.4}]}}}]}""",
+            3,
+        )
+        assertEquals(listOf(5f, 6f, 7f, 8f), reads[0]!!.box)
+        assertEquals("door", reads[0]!!.sides.getValue("left").openings.single().type)
+        assertEquals(false, reads[1]!!.sides.getValue("top").wall)
+        assertEquals(null, reads[2])
+    }
+
     @Test fun printedSizeFollowsTheDrawnShape() {
         val room = FloorPlan.Room(name = "Bedroom", printed = "10'0\" X 13'0\"", box = n(100f, 100f, 420f, 400f))
         val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), null, 1000f, 800f).rooms.single()

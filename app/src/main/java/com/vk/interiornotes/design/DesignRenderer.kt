@@ -535,6 +535,24 @@ class DesignRenderer(private val density: Float) {
         }.sortedWith(compareBy({ it.kind == FurnitureKind.LOFT }, { it.length * it.depth })).firstOrNull()
     }
 
+    /** Door / window under a plan-view touch on its wall line. */
+    fun hitPlanOpening(d: RoomDesign, bounds: RectF, px: Float, py: Float): Opening? {
+        val v = planView(d, bounds)
+        val x = v.wx(px); val y = v.wy(py)
+        val tol = dp(18f) / v.scale
+        return d.openings.filter { o ->
+            val (ax, ay, bx, by) = openingLine(d, o)
+            x >= min(ax, bx) - tol && x <= max(ax, bx) + tol && y >= min(ay, by) - tol && y <= max(ay, by) + tol
+        }.minByOrNull { it.width }
+    }
+
+    private fun openingLine(d: RoomDesign, o: Opening): List<Float> = when (o.wall) {
+        Wall.BACK -> listOf(o.offset, 0f, o.offset + o.width, 0f)
+        Wall.FRONT -> listOf(o.offset, d.depth, o.offset + o.width, d.depth)
+        Wall.LEFT -> listOf(0f, o.offset, 0f, o.offset + o.width)
+        Wall.RIGHT -> listOf(d.width, o.offset, d.width, o.offset + o.width)
+    }
+
     fun drawPlan(canvas: Canvas, d: RoomDesign, bounds: RectF, selectedId: String?, feet: Boolean) {
         val v = planView(d, bounds)
         canvas.save()
@@ -569,6 +587,14 @@ class DesignRenderer(private val density: Float) {
         canvas.restore()
 
         for (o in d.openings) drawOpeningPlan(canvas, v, d, o, feet, placed)
+        d.openings.firstOrNull { it.id == selectedId }?.let { o ->
+            val (ax, ay, bx, by) = openingLine(d, o)
+            stroke.pathEffect = null
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.color = Color.argb(170, 230, 119, 0); stroke.strokeWidth = dp(7f)
+            canvas.drawLine(v.sx(ax), v.sy(ay), v.sx(bx), v.sy(by), stroke)
+            stroke.strokeCap = Paint.Cap.BUTT
+        }
 
         val ordered = d.items.sortedBy { if (it.kind == FurnitureKind.LOFT) 1 else 0 }
         for (i in ordered) {
@@ -614,12 +640,7 @@ class DesignRenderer(private val density: Float) {
 
     /** Window: glazed gap in the wall line. Door: gap with the leaf and its swing into the room. */
     private fun drawOpeningPlan(canvas: Canvas, v: PlanView, d: RoomDesign, o: Opening, feet: Boolean, placed: MutableList<RectF>) {
-        val (ax, ay, bx, by) = when (o.wall) {
-            Wall.BACK -> listOf(o.offset, 0f, o.offset + o.width, 0f)
-            Wall.FRONT -> listOf(o.offset, d.depth, o.offset + o.width, d.depth)
-            Wall.LEFT -> listOf(0f, o.offset, 0f, o.offset + o.width)
-            Wall.RIGHT -> listOf(d.width, o.offset, d.width, o.offset + o.width)
-        }
+        val (ax, ay, bx, by) = openingLine(d, o)
         val x1 = v.sx(ax); val y1 = v.sy(ay); val x2 = v.sx(bx); val y2 = v.sy(by)
         stroke.pathEffect = null
         stroke.strokeCap = Paint.Cap.BUTT

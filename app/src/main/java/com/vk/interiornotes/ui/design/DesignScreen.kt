@@ -98,6 +98,7 @@ import com.vk.interiornotes.design.DesignPhraseParser
 import com.vk.interiornotes.design.DesignRenderer
 import com.vk.interiornotes.design.Finish
 import com.vk.interiornotes.design.FurnitureKind
+import com.vk.interiornotes.design.OpeningKind
 import com.vk.interiornotes.design.Wall
 import com.vk.interiornotes.design.SketchSync
 import com.vk.interiornotes.design.formatLen
@@ -215,6 +216,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFFF8F6F2))) {
                 if (design != null) {
                     var dragId by remember { mutableStateOf<String?>(null) }
+                    var dragOpeningId by remember { mutableStateOf<String?>(null) }
                     var dragHandle by remember { mutableStateOf<DesignRenderer.PlanHandle?>(null) }
                     var dragStartOffset by remember { mutableFloatStateOf(0f) }
                     var dragStartLen by remember { mutableFloatStateOf(0f) }
@@ -226,7 +228,9 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                 detectTapGestures { pos ->
                                     if (plan) {
                                         val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
-                                        vm.selectedId = vm.design?.let { renderer.hitPlan(it, b, pos.x, pos.y)?.id }
+                                        vm.selectedId = vm.design?.let {
+                                            renderer.hitPlan(it, b, pos.x, pos.y)?.id ?: renderer.hitPlanOpening(it, b, pos.x, pos.y)?.id
+                                        }
                                     }
                                 }
                             }
@@ -258,11 +262,23 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                                 dragStartDepth = hit.depth
                                                 dragStartWall = hit.wall
                                                 vm.beginDrag()
+                                                return@start
+                                            }
+                                            val door = renderer.hitPlanOpening(d, b, pos.x, pos.y)
+                                            if (door != null) {
+                                                vm.selectedId = door.id
+                                                dragOpeningId = door.id
+                                                dragStartLen = door.width
+                                                vm.beginDrag()
                                             }
                                         }
                                     },
-                                    onDragEnd = { if (dragId != null) { dragId = null; dragHandle = null; vm.endDrag() } },
-                                    onDragCancel = { if (dragId != null) { dragId = null; dragHandle = null; vm.endDrag() } },
+                                    onDragEnd = {
+                                        if (dragId != null || dragOpeningId != null) { dragId = null; dragOpeningId = null; dragHandle = null; vm.endDrag() }
+                                    },
+                                    onDragCancel = {
+                                        if (dragId != null || dragOpeningId != null) { dragId = null; dragOpeningId = null; dragHandle = null; vm.endDrag() }
+                                    },
                                     onDrag = drag@{ change, amount ->
                                         change.consume()
                                         val d = vm.design ?: return@drag
@@ -270,12 +286,20 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                             yaw += amount.x * 0.35f
                                             pitch = (pitch - amount.y * 0.25f).coerceIn(0f, 88f)
                                         } else {
-                                            val id = dragId ?: return@drag
                                             val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
                                             val pv = renderer.planView(d, b)
                                             val wx = pv.wx(change.position.x).coerceIn(0f, d.width)
                                             val wy = pv.wy(change.position.y).coerceIn(0f, d.depth)
                                             fun snap(v: Float) = (v / 25f).roundToInt() * 25f
+                                            dragOpeningId?.let { oid ->
+                                                val wall = listOf(
+                                                    Wall.BACK to wy, Wall.FRONT to (d.depth - wy), Wall.LEFT to wx, Wall.RIGHT to (d.width - wx),
+                                                ).filter { it.first !in d.openWalls }.minByOrNull { it.second }?.first ?: return@drag
+                                                val along = if (wall.alongX) wx else wy
+                                                vm.dragOpening(oid, wall, snap(along - dragStartLen / 2f))
+                                                return@drag
+                                            }
+                                            val id = dragId ?: return@drag
                                             val handle = dragHandle
                                             if (handle != null) {
                                                 val w = dragStartWall
@@ -335,7 +359,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                     }
                     Column(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalAlignment = Alignment.End) {
                         Text(
-                            if (plan) "Drag to move (any wall) • drag handles to resize" else "Drag to rotate",
+                            if (plan) "Drag furniture, doors or windows to move (any wall) • drag handles to resize" else "Drag to rotate",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF6C757D),
                             modifier = Modifier.padding(top = if (plan) 0.dp else 40.dp),
@@ -378,6 +402,10 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                 Box {
                     AssistChip(onClick = { addMenu = true }, label = { Text("Add") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) })
                     DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        OpeningKind.entries.forEach { k ->
+                            DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.addOpening(k) })
+                        }
+                        androidx.compose.material3.HorizontalDivider()
                         val recommended = com.vk.interiornotes.design.kindsForRoom(vm.area?.name)
                         val others = FurnitureKind.entries.filterNot { it in recommended }
                         if (others.isNotEmpty()) {
@@ -409,6 +437,23 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         onClick = { vm.selectedId = if (vm.selectedId == item.id) null else item.id },
                         label = { Text(item.kind.label) },
                     )
+                }
+                design?.openings?.forEach { o ->
+                    FilterChip(
+                        selected = o.id == vm.selectedId,
+                        onClick = { vm.selectedId = if (vm.selectedId == o.id) null else o.id },
+                        label = { Text("${o.kind.label} (${o.wall.label.removeSuffix(" wall").lowercase()})") },
+                    )
+                }
+            }
+            vm.selectedOpening?.let { o ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${o.kind.label} ${formatLen(o.width, vm.feet)} wide on the ${o.wall.label.lowercase()}, " +
+                            "${formatLen(o.offset, vm.feet)} from the corner. Drag it in Top view to move.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                 }
             }
             vm.selected?.let { sel ->

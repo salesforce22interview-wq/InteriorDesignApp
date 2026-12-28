@@ -14,6 +14,8 @@ import com.vk.interiornotes.design.DesignCommand
 import com.vk.interiornotes.design.DesignItem
 import com.vk.interiornotes.design.DesignPlanner
 import com.vk.interiornotes.design.FurnitureKind
+import com.vk.interiornotes.design.Opening
+import com.vk.interiornotes.design.OpeningKind
 import com.vk.interiornotes.data.RequirementEntity
 import com.vk.interiornotes.design.RoomDesign
 import com.vk.interiornotes.design.SketchSync
@@ -54,6 +56,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
     val aiEnabled: Boolean get() = container.prefs.aiKey.isNotBlank()
 
     val selected: DesignItem? get() = design?.items?.firstOrNull { it.id == selectedId }
+    val selectedOpening: Opening? get() = design?.openings?.firstOrNull { it.id == selectedId }
 
     /** Walls whose sketch drives this design (sizes, doors, windows and labelled furniture). */
     var linkedWalls by mutableStateOf<List<Wall>>(emptyList())
@@ -82,7 +85,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         val next = withContext(Dispatchers.Default) { SketchSync.derive(walls, current) }
         if (next != current) {
             design = next
-            if (selected == null) selectedId = null
+            if (selected == null && selectedOpening == null) selectedId = null
             savedDesign = next
             repo.getArea(areaId)?.let { repo.updateArea(it.copy(design = next.toJson())) }
         }
@@ -97,7 +100,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         val prev = undoStack.removeLastOrNull() ?: return
         canUndo = undoStack.isNotEmpty()
         design = prev
-        if (selected == null) selectedId = null
+        if (selected == null && selectedOpening == null) selectedId = null
         save()
     }
 
@@ -151,7 +154,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
             if (reply.design != d) {
                 pushUndo()
                 design = reply.design
-                if (selected == null) selectedId = null
+                if (selected == null && selectedOpening == null) selectedId = null
                 save()
             }
             val summary = buildList {
@@ -198,11 +201,24 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
 
     fun add(kind: FurnitureKind) = apply(DesignCommand(action = "add", item = kind.name.lowercase()))
 
+    fun addOpening(kind: OpeningKind) {
+        val d = design ?: return
+        val (next, added) = DesignPlanner.addOpening(d, kind)
+        if (added == null) {
+            log += LogEntry("No free wall space for another ${kind.label.lowercase()}.", fromUser = false)
+            return
+        }
+        pushUndo()
+        design = next
+        selectedId = added.id
+        save()
+    }
+
     fun deleteSelected() {
         val d = design ?: return
         val id = selectedId ?: return
         pushUndo()
-        design = d.copy(items = d.items.filterNot { it.id == id })
+        design = d.copy(items = d.items.filterNot { it.id == id }, openings = d.openings.filterNot { it.id == id })
         selectedId = null
         save()
     }
@@ -220,6 +236,11 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
     fun dragMoveTo(id: String, wall: com.vk.interiornotes.design.Wall, offset: Float) {
         val d = design ?: return
         design = DesignPlanner.moveTo(d, id, wall, offset)
+    }
+
+    fun dragOpening(id: String, wall: com.vk.interiornotes.design.Wall, offset: Float) {
+        val d = design ?: return
+        design = DesignPlanner.moveOpening(d, id, wall, offset)
     }
 
     fun dragResize(id: String, offset: Float, length: Float, depth: Float) {

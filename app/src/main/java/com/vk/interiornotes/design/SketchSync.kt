@@ -25,6 +25,8 @@ import kotlin.math.min
  */
 object SketchSync {
 
+    private const val PAGE_HOST = "__page_host__"
+
     class WallSketch(
         val requirement: RequirementEntity,
         val wall: Wall,
@@ -100,7 +102,7 @@ object SketchSync {
             .filter { !isFurnitureOrOpening(it.label) }
             .maxByOrNull { abs(Geometry.signedArea(it.points)) }
         val host = explicitHost ?: ShapeEl(
-            id = "__page_host__",
+            id = PAGE_HOST,
             points = Geometry.rect(Pt(0f, 0f), Pt(d.width, d.height)),
             closed = true,
             label = "Wall",
@@ -115,15 +117,18 @@ object SketchSync {
         return WallSketch(r, wall, d, host, len, h)
     }
 
-    /** One sketch per wall: a clean sketch beats a photo trace, then the most recently edited. */
-    fun pickWalls(reqs: List<RequirementEntity>, fallback: RoomDesign = RoomDesign()): List<WallSketch> {
+    /**
+     * Every sketch of each wall, most recently edited first. A wall can have several (a photo trace and the clean
+     * sketch made from the floor plan); the one edited last is what the user means right now.
+     */
+    fun wallGroups(reqs: List<RequirementEntity>, fallback: RoomDesign = RoomDesign()): Map<Wall, List<WallSketch>> {
         val valid = reqs.filterNot { it.isReference }
         val named = valid.mapNotNull { r ->
             val w = wallFor(r.title) ?: return@mapNotNull null
             wallSketch(r, w, fallback.wallLength(w), fallback.height)
         }.groupBy { it.wall }
             .mapValues { (_, list) ->
-                list.sortedWith(compareBy({ it.requirement.photoPath != null }, { -it.requirement.updatedAt })).first()
+                list.sortedWith(compareBy({ -it.requirement.updatedAt }, { it.requirement.photoPath != null }))
             }.toMutableMap()
         // Any remaining non-reference sketch with an unrecognized title maps to the first unused wall.
         val unused = Wall.entries.filter { it !in named }.toMutableList()
@@ -131,11 +136,15 @@ object SketchSync {
             if (wallFor(r.title) != null || unused.isEmpty()) continue
             val w = unused.first()
             val ws = wallSketch(r, w, fallback.wallLength(w), fallback.height) ?: continue
-            named[w] = ws
+            named[w] = listOf(ws)
             unused.removeAt(0)
         }
-        return named.values.toList()
+        return named
     }
+
+    /** The sketch that drives each wall: the most recently edited one. */
+    fun pickWalls(reqs: List<RequirementEntity>, fallback: RoomDesign = RoomDesign()): List<WallSketch> =
+        wallGroups(reqs, fallback).values.map { it.first() }
 
     suspend fun wallSketches(repo: Repository, areaId: Long): List<WallSketch> = pickWalls(repo.listRequirements(areaId))
 
@@ -245,8 +254,9 @@ object SketchSync {
      * Writes the 3D design's furniture, doors and windows on [ws]'s wall back into its sketch: boxes are moved /
      * resized to the 3D positions with fresh sizes and gap lines, new 3D items get a labelled box, and boxes of
      * items that were deleted in 3D or moved to another wall are removed. Untouched boxes stay exactly as drawn.
+     * With [prune], any door / window / furniture box that isn't in the design is removed too.
      */
-    fun writeBack(ws: WallSketch, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit): Drawing {
+    fun writeBack(ws: WallSketch, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit, prune: Boolean = false): Drawing {
         val wl = d.wallLength(ws.wall)
         val host = withSize(withSize(ws.host, true, wl, unit), false, d.height, unit)
         val hostChanged = host != ws.host
@@ -258,7 +268,9 @@ object SketchSync {
         val targets = d.items.filter { it.wall == ws.wall }.map { Target(it.id, it.kind.label, it.wall, it.offset, it.length, it.elevation, it.height) } +
             d.openings.filter { it.wall == ws.wall }.map { Target(it.id, it.kind.label, it.wall, it.offset, it.width, it.sill, it.height) }
         val otherWallIds = (d.items.filter { it.wall != ws.wall }.map { it.id } + d.openings.filter { it.wall != ws.wall }.map { it.id }).toSet()
-        val drop = removedIds + otherWallIds
+        val designIds = d.items.map { it.id }.toSet() + d.openings.map { it.id }
+        val orphans = if (prune) ws.inner.filter { isFurnitureOrOpening(it.label) && it.id !in designIds }.map { it.id } else emptyList()
+        val drop = removedIds + otherWallIds + orphans
 
         var elements = ws2.drawing.elements.filterNot { el ->
             el.id in drop || (el is DimensionEl && el.ownerShapeId != null && el.ownerShapeId in drop)
@@ -304,13 +316,43 @@ object SketchSync {
         return writeBack(ws, d, emptySet(), unit)
     }
 
-    /** Pushes the design into every wall sketch of the room; returns the walls that have a sketch. */
-    suspend fun pushToSketches(repo: Repository, areaId: Long, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit): Set<Wall> {
-        val walls = wallSketches(repo, areaId)
-        for (ws in walls) {
-            val updated = writeBack(ws, d, removedIds, unit)
-            if (updated != ws.drawing) repo.updateRequirement(ws.requirement.copy(drawingJson = updated.toJson()))
+    /**
+     * Writes [d] into the sketches of each wall: the driving sketch keeps any box it has, and the other sketches of
+     * the same wall (with a drawn wall outline) are brought fully in line. Returns the walls that have a sketch.
+     */
+    fun pushPlan(groups: Map<Wall, List<WallSketch>>, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit, skip: Set<Long> = emptySet()): List<Pair<RequirementEntity, Drawing>> =
+        groups.values.flatMap { list ->
+            list.mapIndexedNotNull { i, ws ->
+                if (ws.requirement.id in skip) return@mapIndexedNotNull null
+                if (i > 0 && ws.host.id == PAGE_HOST) return@mapIndexedNotNull null
+                val updated = writeBack(ws, d, removedIds, unit, prune = i > 0)
+                if (updated != ws.drawing) ws.requirement to updated else null
+            }
         }
-        return walls.map { it.wall }.toSet()
+
+    suspend fun pushToSketches(repo: Repository, areaId: Long, d: RoomDesign, removedIds: Set<String>, unit: LengthUnit): Set<Wall> {
+        val groups = wallGroups(repo.listRequirements(areaId), d)
+        for ((r, drawing) in pushPlan(groups, d, removedIds, unit)) repo.updateRequirement(r.copy(drawingJson = drawing.toJson()))
+        return groups.keys
+    }
+
+    /**
+     * Sketch → 3D, whether or not the design screen is open: rebuilds the room's saved design from the most recently
+     * edited sketch of each wall and lines the room's other sketches of those walls up with it.
+     */
+    suspend fun pullFromSketches(repo: Repository, areaId: Long, unit: LengthUnit): RoomDesign? {
+        val area = repo.getArea(areaId) ?: return null
+        val current = RoomDesign.fromJson(area.design) ?: return null
+        val groups = wallGroups(repo.listRequirements(areaId), current)
+        if (groups.isEmpty()) return current
+        val next = derive(groups.values.map { it.first() }, current)
+        if (next != current) repo.updateArea(area.copy(design = next.toJson()))
+        val removed = (current.items.map { it.id } + current.openings.map { it.id }).toSet() -
+            (next.items.map { it.id } + next.openings.map { it.id }).toSet()
+        val drivers = groups.values.map { it.first().requirement.id }.toSet()
+        for ((r, drawing) in pushPlan(groups, next, removed, unit, skip = drivers)) {
+            repo.updateRequirement(r.copy(drawingJson = drawing.toJson()))
+        }
+        return next
     }
 }

@@ -638,7 +638,7 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
             val design = DesignPlanner.clampToRoom(sized.copy(openings = planOpenings, openWalls = open))
             repo.updateArea(area.copy(design = design.toJson()))
 
-            val before = SketchSync.wallSketches(repo, id)
+            val before = SketchSync.wallGroups(repo.listRequirements(id)).values.flatten()
             val staleOpenings = before.flatMap { ws ->
                 ws.inner.filter { parseKind(it.label) == null && parseOpening(it.label) != null }.map { it.id }
             }.toSet() + current?.openings.orEmpty().map { it.id }

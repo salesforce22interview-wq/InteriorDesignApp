@@ -324,6 +324,29 @@ object DesignPlanner {
         return nd
     }
 
+    /** Moves a door / window to any walled side at [offset] (drag in the plan view). */
+    fun moveOpening(d: RoomDesign, id: String, wall: Wall, offset: Float): RoomDesign {
+        val o = d.openings.firstOrNull { it.id == id } ?: return d
+        if (wall in d.openWalls) return d
+        val wl = d.wallLength(wall)
+        val w = min(o.width, wl)
+        val moved = o.copy(wall = wall, width = w, offset = offset.coerceIn(0f, max(0f, wl - w)))
+        return d.copy(openings = d.openings.map { if (it.id == id) moved else it })
+    }
+
+    /** Adds a standard door / window centred on the first walled side with a free stretch for it. */
+    fun addOpening(d: RoomDesign, kind: OpeningKind): Pair<RoomDesign, Opening?> {
+        for (wall in listOf(Wall.FRONT, Wall.BACK, Wall.LEFT, Wall.RIGHT).filter { it !in d.openWalls }) {
+            val wl = d.wallLength(wall)
+            val w = min(kind.width, wl)
+            val taken = d.openings.filter { it.wall == wall }.map { it.offset to it.offset + it.width }
+            val start = listOf((wl - w) / 2, 0f, wl - w).firstOrNull { s -> taken.none { (a, b) -> s < b && a < s + w } } ?: continue
+            val o = Opening(kind = kind, wall = wall, offset = start, width = w, height = min(kind.height, d.height), sill = kind.sill)
+            return d.copy(openings = d.openings + o) to o
+        }
+        return d to null
+    }
+
     /** Resizes an item's [offset], [length] and/or [depth] by dragging handles in the plan view. */
     fun resize(d: RoomDesign, id: String, offset: Float, length: Float, depth: Float): RoomDesign {
         val item = d.items.firstOrNull { it.id == id } ?: return d

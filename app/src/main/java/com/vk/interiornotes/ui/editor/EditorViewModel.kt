@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vk.interiornotes.AppContainer
 import com.vk.interiornotes.data.RequirementEntity
+import com.vk.interiornotes.design.SketchSync
 import com.vk.interiornotes.sketch.AutoSketch
 import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.util.GeminiClient
@@ -149,7 +150,11 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
 
     private fun persist() {
         container.appScope.launch {
-            saveLock.withLock { item?.let { repo.updateRequirement(it) } }
+            saveLock.withLock {
+                val r = item ?: return@withLock
+                repo.updateRequirement(r)
+                if (!r.isReference) runCatching { SketchSync.pullFromSketches(repo, r.areaId, container.prefs.lastUnit) }
+            }
         }
     }
 

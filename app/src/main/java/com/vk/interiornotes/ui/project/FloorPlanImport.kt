@@ -128,7 +128,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                             rooms[i] = runCatching { FloorPlan.mergeRoomRead(rooms[i], rr, crops[i]!!.rect, w.toFloat(), h.toFloat(), mask) }.getOrDefault(rooms[i])
                         }
                     }
-                    PlanRead(path, w, h, rooms)
+                    PlanRead(path, w, h, runCatching { FloorPlan.shareDoors(rooms, w.toFloat(), h.toFloat()) }.getOrDefault(rooms))
                 }
             }
             result.onSuccess { status = null; read = it }

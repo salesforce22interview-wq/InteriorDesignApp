@@ -3,8 +3,10 @@ package com.vk.interiornotes.ui.project
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,46 +169,65 @@ fun FloorPlanReview(
         return Triple(f, (canvas.width - imageW * f) / 2, (canvas.height - imageH * f) / 2)
     }
 
-    fun onTap(pos: Offset) {
+    /** Screen position to image pixels, and the touch tolerance in image pixels. */
+    fun toImage(pos: Offset): Pair<Offset, Float>? {
         val c = Offset(canvas.width / 2f, canvas.height / 2f)
         val p = (pos - c - pan) / zoom + c
         val (f, left, top) = fit()
-        if (f <= 0f) return
-        val ip = Offset((p.x - left) / f, (p.y - top) / f)
-        val tol = 18f / (f * zoom)
-        val sel = edits.getOrNull(selRoom)
-        val selB = sel?.let(::box)
-        val moving = selOpening
-        if (sel != null && selB != null && moving != null && moving in sel.openings) {
-            val reach = max(tol * 1.5f, min(selB[2] - selB[0], selB[3] - selB[1]) * 0.12f)
-            val near = listOf(
-                "top" to kotlin.math.abs(ip.y - selB[1]), "bottom" to kotlin.math.abs(ip.y - selB[3]),
-                "left" to kotlin.math.abs(ip.x - selB[0]), "right" to kotlin.math.abs(ip.x - selB[2]),
-            ).filter { (s, d) ->
-                d <= reach && if (s == "top" || s == "bottom") ip.x in selB[0] - reach..selB[2] + reach else ip.y in selB[1] - reach..selB[3] + reach
-            }.minByOrNull { it.second }
-            if (near != null) {
-                val s = near.first
-                val frac = if (s == "top" || s == "bottom") (ip.x - selB[0]) / (selB[2] - selB[0]) else (ip.y - selB[1]) / (selB[3] - selB[1])
-                val len = sel.sideLength(s)
-                moving.side = s
-                moving.width = min(moving.width, len)
-                moving.offset = (frac * len - moving.width / 2).coerceIn(0f, max(0f, len - moving.width))
-                if (s in sel.open) sel.open = sel.open - s
-                moveCount++
-                return
-            }
-        }
-        for ((i, r) in edits.withIndex()) {
+        if (f <= 0f) return null
+        return Offset((p.x - left) / f, (p.y - top) / f) to 18f / (f * zoom)
+    }
+
+    /** The opening drawn under [ip], the selected room's first. */
+    fun openingAt(ip: Offset, tol: Float): Pair<Int, EditOpening>? {
+        val order = edits.indices.sortedBy { if (it == selRoom) 0 else 1 }
+        for (i in order) {
+            val r = edits[i]
             val b = box(r) ?: continue
             for (o in r.openings) {
+                if (o.side in r.open) continue
                 val (a, e) = segment(r, b, o)
                 val len2 = (e - a).getDistanceSquared()
                 val t = if (len2 == 0f) 0f else (((ip - a).x * (e - a).x + (ip - a).y * (e - a).y) / len2).coerceIn(0f, 1f)
                 val q = a + (e - a) * t
-                if (hypot(ip.x - q.x, ip.y - q.y) <= tol) { selRoom = i; selOpening = o; return }
+                if (hypot(ip.x - q.x, ip.y - q.y) <= tol) return i to o
             }
         }
+        return null
+    }
+
+    /**
+     * Puts [o] on the wall of [r] nearest to [ip] (only within [reach] when given), with the point [grip] mm from
+     * the opening's start under [ip]. Returns false when no wall is near enough.
+     */
+    fun moveTo(r: EditRoom, o: EditOpening, ip: Offset, reach: Float?, grip: Float = o.width / 2): Boolean {
+        val b = box(r) ?: return false
+        val dist = SIDES.associateWith { s ->
+            val horiz = s == "top" || s == "bottom"
+            val across = when (s) { "top" -> ip.y - b[1]; "bottom" -> ip.y - b[3]; "left" -> ip.x - b[0]; else -> ip.x - b[2] }
+            val along = if (horiz) max(0f, max(b[0] - ip.x, ip.x - b[2])) else max(0f, max(b[1] - ip.y, ip.y - b[3]))
+            hypot(across, along)
+        }
+        val s = dist.entries.minBy { it.value }.takeIf { reach == null || it.value <= reach }?.key ?: return false
+        val frac = if (s == "top" || s == "bottom") (ip.x - b[0]) / (b[2] - b[0]) else (ip.y - b[1]) / (b[3] - b[1])
+        val len = r.sideLength(s)
+        o.side = s
+        o.width = min(o.width, len)
+        o.offset = (frac * len - grip).coerceIn(0f, max(0f, len - o.width))
+        if (s in r.open) r.open = r.open - s
+        return true
+    }
+
+    fun onTap(pos: Offset) {
+        val (ip, tol) = toImage(pos) ?: return
+        val sel = edits.getOrNull(selRoom)
+        val selB = sel?.let(::box)
+        val moving = selOpening
+        if (sel != null && selB != null && moving != null && moving in sel.openings && openingAt(ip, tol)?.second !== moving) {
+            val reach = max(tol * 1.5f, min(selB[2] - selB[0], selB[3] - selB[1]) * 0.12f)
+            if (moveTo(sel, moving, ip, reach)) { moveCount++; return }
+        }
+        openingAt(ip, tol)?.let { (i, o) -> selRoom = i; selOpening = o; return }
         val hit = edits.withIndex().filter { (_, r) -> box(r)?.let { ip.x in it[0]..it[2] && ip.y in it[1]..it[3] } == true }
             .minByOrNull { (_, r) -> box(r)!!.let { (it[2] - it[0]) * (it[3] - it[1]) } }
         selRoom = hit?.index ?: -1
@@ -223,20 +244,63 @@ fun FloorPlanReview(
                     TextButton(onClick = { onConfirm(edits.filter { it.include }.map { it.toRoom() }) }, enabled = n > 0) { Text("Create ($n)") }
                 }
                 Text(
-                    "Orange = door, blue = window, dashed = open side. Tap a room or an opening to correct it; pinch to zoom.",
+                    "Orange = door, blue = window, dashed = open side. Drag a door or window along the walls to move it; tap a room to edit it; pinch to zoom.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
                 Box(
                     Modifier.fillMaxWidth().weight(1.15f).clipToBounds().background(Color(0xFFF1F3F5))
                         .onSizeChanged { canvas = it }
-                        .pointerInput(Unit) {
-                            detectTransformGestures { _, p, z, _ ->
-                                zoom = (zoom * z).coerceIn(1f, 6f)
-                                pan = if (zoom == 1f) Offset.Zero else pan + p
+                        .pointerInput(edits) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val start = toImage(down.position)
+                                val grab = start?.let { (ip, tol) -> openingAt(ip, tol * 1.4f) }
+                                var grip = 0f
+                                if (grab != null) {
+                                    val (i, o) = grab
+                                    selRoom = i; selOpening = o
+                                    val r = edits[i]
+                                    val b = box(r)!!
+                                    val horiz = o.side == "top" || o.side == "bottom"
+                                    val sp = start!!.first
+                                    val frac = if (horiz) (sp.x - b[0]) / (b[2] - b[0]) else (sp.y - b[1]) / (b[3] - b[1])
+                                    grip = (frac * r.sideLength(o.side) - o.offset).coerceIn(0f, o.width)
+                                }
+                                var moved = false
+                                var multi = false
+                                var travel = 0f
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val pressed = ev.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
+                                    if (pressed.size > 1) multi = true
+                                    if (grab != null && !multi) {
+                                        val ch = pressed.first()
+                                        if (!moved && (ch.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                        if (moved) {
+                                            val (ip, _) = toImage(ch.position) ?: continue
+                                            val (i, o) = grab
+                                            val before = o.side
+                                            moveTo(edits[i], o, ip, null, grip)
+                                            if (o.side != before) grip = o.width / 2
+                                        }
+                                    } else {
+                                        val z = ev.calculateZoom()
+                                        val p = ev.calculatePan()
+                                        travel += p.getDistance()
+                                        if (multi || travel > viewConfiguration.touchSlop) {
+                                            moved = true
+                                            zoom = (zoom * z).coerceIn(1f, 6f)
+                                            pan = if (zoom == 1f) Offset.Zero else pan + p
+                                        }
+                                    }
+                                    ev.changes.forEach { it.consume() }
+                                }
+                                if (moved && grab != null && !multi) moveCount++
+                                if (!moved && grab == null) onTap(down.position)
                             }
-                        }
-                        .pointerInput(edits) { detectTapGestures { onTap(it) } },
+                        },
                 ) {
                     Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }) {
                         val (f, left, top) = fit()
@@ -322,8 +386,8 @@ fun FloorPlanReview(
                     }
                     Text("Doors and windows", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                     Text(
-                        if (selOpening != null) "Tip: now tap the plan on this room's wall where the ${if (selOpening!!.isDoor) "door" else "window"} really is; it moves there."
-                        else "Tap a door or window (on the plan or below), then tap the spot on the wall where it really is.",
+                        if (selOpening != null) "Tip: drag the highlighted ${if (selOpening!!.isDoor) "door" else "window"} on the plan, or tap this room's wall where it really is; it moves there."
+                        else "Drag a door or window on the plan to move it (it can go round the corner onto another wall), or tap it and then tap where it really is.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
                     )
                     for (o in r.openings.toList()) {

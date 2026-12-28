@@ -164,6 +164,34 @@ class PlanVisionTest {
         assertEquals(100f, m.box[1], 1f)
     }
 
+    @Test fun zoomedReadKeepsDoorsItMissed() {
+        val read = FloorPlan.parseRoomRead("""{"box_2d":[100,100,900,900],"sides":{"bottom":{"wall":true,"openings":[{"type":"door","from":0.1,"to":0.35}]}}}""")!!
+        val first = listOf(
+            FloorPlan.PlanOpening(type = "door", side = "bottom", offsetMm = 350f, widthMm = 900f),
+            FloorPlan.PlanOpening(type = "door", side = "right", offsetMm = 2000f, widthMm = 750f),
+        )
+        val room = FloorPlan.Room(name = "Bed", box = n(100f, 100f, 500f, 500f), widthMm = 3600f, depthMm = 3600f, openings = first)
+        val m = FloorPlan.mergeRoomRead(room, read, floatArrayOf(100f, 100f, 500f, 500f), 1000f, 800f, null)
+        assertEquals(2, m.openings.size)
+        assertEquals(setOf("bottom", "right"), m.openings.map { it.side }.toSet())
+    }
+
+    @Test fun doorBetweenTwoRoomsGoesInBoth() {
+        // Bedroom 3000 x 3000 on the left, toilet 1500 x 2000 to its right behind a 10 px (100 mm) wall.
+        val bed = FloorPlan.Room(name = "Bed", box = n(100f, 100f, 400f, 400f), widthMm = 3000f, depthMm = 3000f,
+            openings = listOf(FloorPlan.PlanOpening(type = "door", side = "right", offsetMm = 1800f, widthMm = 750f)))
+        val toilet = FloorPlan.Room(name = "Toilet", box = n(410f, 200f, 560f, 400f), widthMm = 1500f, depthMm = 2000f,
+            openings = listOf(FloorPlan.PlanOpening(type = "window", side = "left", offsetMm = 850f, widthMm = 600f)))
+        val out = FloorPlan.shareDoors(listOf(bed, toilet), 1000f, 800f)
+        assertEquals(bed, out[0])
+        val d = out[1].openings.single()
+        assertEquals("door", d.type)
+        assertEquals("left", d.side)
+        assertEquals(800f, d.offsetMm, 1f)
+        assertEquals(750f, d.widthMm, 1f)
+        assertEquals(out, FloorPlan.shareDoors(out, 1000f, 800f))
+    }
+
     @Test fun batchedReadsAreMatchedByImageNumber() {
         val reads = FloorPlan.parseRoomReads(
             """{"rooms":[{"image":2,"box_2d":[1,2,3,4],"sides":{"top":{"wall":false}}},

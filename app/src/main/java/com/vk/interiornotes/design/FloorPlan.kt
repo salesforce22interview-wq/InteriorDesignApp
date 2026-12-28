@@ -81,7 +81,9 @@ List every room or space. For each room return:
   furniture, the name label, a dimension line or the edge of a door arc.
 - open_sides: the sides ("top", "right", "bottom", "left") that have NO wall at all and open straight into the next
   space, e.g. a living room open to the dining area. A side with a wall and a door in it is not open. Usually [].
-- openings: every door, window and ventilator in the room's walls. A door has a swing arc (or a sliding leaf) and
+- openings: every door, window and ventilator in the room's walls. Many rooms have two or more doors: the entry door
+  plus doors to an attached toilet, dress / walk-in wardrobe, balcony or utility; list each one. A door between two
+  rooms appears in both rooms' lists. A door has a swing arc (or a sliding leaf) and
   reaches the floor; a window has no arc and is drawn as thin parallel lines inside the wall. Never call a door with
   a swing arc a window. For each one:
   - type: "door", "sliding door", "window" or "ventilator"
@@ -129,7 +131,9 @@ For each image return:
 - printed: the room's size text as printed, if visible.
 - sides: for "top", "right", "bottom" and "left" of the room (as seen on this image):
   - wall: false only when that side has no wall at all and opens straight into the next space; otherwise true
-  - openings: every door, sliding door, window and ventilator in that side's wall, each as
+  - openings: every door, sliding door, window and ventilator in that side's wall. Check all four sides: bedrooms
+    usually have two doors (the entry and one into the attached toilet / dress), often on different walls, and a
+    door shared with a neighbouring room counts for this room too. Each as
     {"type": "door" | "sliding door" | "window" | "ventilator", "from": 0-1, "to": 0-1}
     where from / to are where the opening starts and ends along that side of box_2d: 0 = the left end (top and
     bottom sides) or the top end (left and right sides), 1 = the other end.
@@ -216,7 +220,10 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
 
         val mk = mask?.let { m -> floatArrayOf(b[0] / imageW * m.w, b[1] / imageH * m.h, b[2] / imageW * m.w, b[3] / imageH * m.h) }
         val open = sideNames.filter { read.sides[it]?.wall == false }
-        val openings = sideNames.filter { it !in open }.flatMap { side ->
+        val firstDoors = r.openings.filter { it.type.contains("door", true) && it.side in sideNames }
+        fun overlaps(a: PlanOpening, c: PlanOpening) =
+            a.side == c.side && a.offsetMm < c.offsetMm + c.widthMm + 150f && c.offsetMm < a.offsetMm + a.widthMm + 150f
+        val zoomed = sideNames.filter { it !in open }.flatMap { side ->
             val horiz = side == "top" || side == "bottom"
             val lenMm = if (horiz) wMm else dMm
             read.sides[side]?.openings.orEmpty().map { f ->
@@ -225,16 +232,73 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
                     val lenPx = if (horiz) mk[2] - mk[0] else mk[3] - mk[1]
                     if (PlanVision.hasSwing(mask, mk, PlanVision.Placed(side, f.from * lenPx, (f.to - f.from) * lenPx))) type = "door"
                 }
-                PlanOpening(type = type, side = side, offsetMm = f.from * lenMm, widthMm = (f.to - f.from) * lenMm)
+                val o = PlanOpening(type = type, side = side, offsetMm = f.from * lenMm, widthMm = (f.to - f.from) * lenMm)
+                if (!type.contains("door", true) && firstDoors.any { it.hinge.size >= 2 && overlaps(it, o) }) o.copy(type = "door") else o
             }
+        }
+        val missed = firstDoors.filter { d -> d.side !in open && zoomed.none { overlaps(it, d) } }.map { d ->
+            val len = if (d.side == "top" || d.side == "bottom") wMm else dMm
+            val wd = min(d.widthMm, len)
+            d.copy(widthMm = wd, offsetMm = d.offsetMm.coerceIn(0f, max(0f, len - wd)))
         }
         return r.copy(
             printed = printed,
             widthMm = wMm, depthMm = dMm,
             box = listOf(b[1] / imageH * 1000f, b[0] / imageW * 1000f, b[3] / imageH * 1000f, b[2] / imageW * 1000f),
             openSides = open,
-            openings = openings,
+            openings = zoomed + missed,
         )
+    }
+
+    /**
+     * A door in the wall between two rooms belongs to both (e.g. a bedroom's door into its attached toilet): each door
+     * found on one side of such a wall is added to the room on the other side when that room doesn't have it yet.
+     * [imageW] x [imageH] gives the boxes' aspect; the wall may be up to about 450 mm thick.
+     */
+    fun shareDoors(rooms: List<Room>, imageW: Float, imageH: Float): List<Room> {
+        val boxes = rooms.map { r -> if (r.box.size >= 4 && r.widthMm > 0f && r.depthMm > 0f) norm(r.box, imageW, imageH) else null }
+        val added = List(rooms.size) { mutableListOf<PlanOpening>() }
+        val dropped = List(rooms.size) { mutableListOf<PlanOpening>() }
+        val opposite = mapOf("top" to "bottom", "bottom" to "top", "left" to "right", "right" to "left")
+        rooms.forEachIndexed { i, a ->
+            val ab = boxes[i] ?: return@forEachIndexed
+            val kx = (ab[2] - ab[0]) / a.widthMm
+            val ky = (ab[3] - ab[1]) / a.depthMm
+            for (d in a.openings) {
+                if (!d.type.contains("door", true) || d.side !in sideNames || d.side in a.openSides) continue
+                val horiz = d.side == "top" || d.side == "bottom"
+                val k = if (horiz) kx else ky
+                val s0 = (if (horiz) ab[0] else ab[1]) + d.offsetMm * k
+                val s1 = s0 + d.widthMm * k
+                val wallAt = when (d.side) { "top" -> ab[1]; "bottom" -> ab[3]; "left" -> ab[0]; else -> ab[2] }
+                val reach = 450f * (if (horiz) ky else kx)
+                val other = opposite.getValue(d.side)
+                rooms.forEachIndexed inner@{ j, b ->
+                    val bb = boxes[j] ?: return@inner
+                    if (j == i || other in b.openSides) return@inner
+                    val face = when (other) { "top" -> bb[1]; "bottom" -> bb[3]; "left" -> bb[0]; else -> bb[2] }
+                    if (abs(face - wallAt) > reach) return@inner
+                    val lo = if (horiz) bb[0] else bb[1]
+                    val hi = if (horiz) bb[2] else bb[3]
+                    val mid = (s0 + s1) / 2
+                    if (mid < lo || mid > hi) return@inner
+                    val kb = if (horiz) (bb[2] - bb[0]) / b.widthMm else (bb[3] - bb[1]) / b.depthMm
+                    val len = if (horiz) b.widthMm else b.depthMm
+                    val wd = min((s1 - s0) / kb, len)
+                    val off = ((max(s0, lo) - lo) / kb).coerceIn(0f, max(0f, len - wd))
+                    fun near(o: PlanOpening, slack: Float) =
+                        o.side == other && o.offsetMm < off + wd + slack && off < o.offsetMm + o.widthMm + slack
+                    val all = b.openings + added[j]
+                    if (all.none { it.type.contains("door", true) && near(it, 300f) }) {
+                        dropped[j] += all.filter { near(it, 0f) }
+                        added[j] += PlanOpening(type = d.type, side = other, offsetMm = off, widthMm = wd)
+                    }
+                }
+            }
+        }
+        return rooms.mapIndexed { j, r ->
+            if (added[j].isEmpty()) r else r.copy(openings = r.openings.filter { o -> dropped[j].none { it === o } } + added[j])
+        }
     }
 
     private fun iou(a: FloatArray, b: FloatArray): Float {

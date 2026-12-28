@@ -1,6 +1,6 @@
 {
   "requireApproval": true,
-  "offlineGraceDays": 7,
-  "approved": [],
+  "offlineGraceDays": 3,
+  "approved": [INTQ-5491-A4FB],
   "suspended": []
 }

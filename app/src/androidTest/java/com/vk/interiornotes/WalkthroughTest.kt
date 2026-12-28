@@ -113,7 +113,8 @@ class WalkthroughTest {
             tap("Close shape")
             step("Tap a wall line and type its length")
             tap("Select")
-            device.click(px(0.5), py(0.3))
+            // The shape bar shifts the canvas up slightly, placing the top orange '+' at y=0.275.
+            device.click(px(0.5), py(0.275))
             pause(1200)
             type(0, "3600")
             tap("Save")

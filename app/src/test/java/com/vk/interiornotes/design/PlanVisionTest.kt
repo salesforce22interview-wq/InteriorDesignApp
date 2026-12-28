@@ -242,10 +242,10 @@ class PlanVisionTest {
         assertEquals(2000f, loose.widthMm, 1f)
     }
 
-    /** The real brochure plan, decoded with the desktop JDK's ImageIO (not on the Android compile classpath). */
-    private fun brochure(): PlanVision.Mask {
+    /** Decodes a test plan image from resources via desktop JDK ImageIO (not on the Android compile classpath). */
+    private fun loadPlan(resource: String): PlanVision.Mask {
         val io = Class.forName("javax.imageio.ImageIO")
-        val img = io.getMethod("read", java.net.URL::class.java).invoke(null, javaClass.classLoader!!.getResource("brochure.jpg"))!!
+        val img = io.getMethod("read", java.net.URL::class.java).invoke(null, javaClass.classLoader!!.getResource(resource))!!
         val cls = img.javaClass
         val w = cls.getMethod("getWidth").invoke(img) as Int
         val h = cls.getMethod("getHeight").invoke(img) as Int
@@ -253,6 +253,16 @@ class PlanVisionTest {
         val int = Int::class.javaPrimitiveType
         cls.getMethod("getRGB", int, int, int, int, IntArray::class.java, int, int).invoke(img, 0, 0, w, h, px, 0, w)
         return PlanVision.Mask.fromArgb(w, h, px)
+    }
+
+    private fun brochure(): PlanVision.Mask = loadPlan("brochure.jpg")
+
+    @Test fun cadPrintoutDetectsDoubleLineWalls() {
+        val m = loadPlan("cad.png")
+        val r = OfflineFloorPlan.roomFromBox(m, m.w.toFloat(), m.h.toFloat(), floatArrayOf(280f, 5f, 415f, 118f), emptyList(), 30f, true, "M.Bed")
+        val info = describe(r)
+        assertTrue(info, r.openSides.isEmpty() || r.openSides.size <= 1)
+        assertTrue(info, r.openings.isNotEmpty())
     }
 
     private fun describe(r: FloorPlan.Room) = "box=${r.box.map { it.toInt() }} open=${r.openSides} " +

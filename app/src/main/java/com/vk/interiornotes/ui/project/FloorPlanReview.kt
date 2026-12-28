@@ -150,6 +150,7 @@ fun FloorPlanReview(
     mask: PlanVision.Mask?, texts: List<PlanOcr.TextBox>,
     onCancel: () -> Unit, onConfirm: (List<FloorPlan.Room>) -> Unit,
     onRetryWithAi: (() -> Unit)? = null,
+    onRotate: ((List<FloorPlan.Room>) -> Unit)? = null,
 ) {
     val edits = remember(rooms) { mutableStateListOf<EditRoom>().apply { addAll(rooms.map(::EditRoom)) } }
     var drawing by remember(rooms) { mutableStateOf(rooms.isEmpty()) }
@@ -163,7 +164,7 @@ fun FloorPlanReview(
     var canvas by remember { mutableStateOf(IntSize.Zero) }
     var moveCount by remember { mutableIntStateOf(0) }
     val unit = if (feet) "ft" else "mm"
-    val image by produceState<ImageBitmap?>(null, imagePath) {
+    val image by produceState<ImageBitmap?>(null, imagePath, imageW, imageH) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -344,6 +345,9 @@ fun FloorPlanReview(
                 Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = drawing, onClick = { drawing = !drawing; redraw = null }, label = { Text(if (drawing) "Drawing rooms – tap to stop" else "Draw rooms") })
                     FilterChip(selected = snap, onClick = { snap = !snap }, label = { Text("Snap to walls") })
+                    if (onRotate != null) {
+                        OutlinedButton(onClick = { onRotate(edits.map { it.toRoom() }) }) { Text("Rotate 90°") }
+                    }
                 }
                 Box(
                     Modifier.fillMaxWidth().weight(1.15f).clipToBounds().background(Color(0xFFF1F3F5))

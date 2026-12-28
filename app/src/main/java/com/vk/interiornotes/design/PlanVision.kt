@@ -26,7 +26,7 @@ object PlanVision {
     ) {
         val minT = max(3, (max(w, h) * 0.0025f).roundToInt())
         val maxT = max(minT + 2, (max(w, h) * 0.035f).roundToInt())
-        private val gapMax = max(4, (max(w, h) * 0.006f).roundToInt())
+        private val gapMax = max(if (brochure) 4 else 6, (max(w, h) * if (brochure) 0.006f else 0.012f).roundToInt())
 
         /** Dark closed along rows (joins the two lines of a vertical wall), with its run lengths. */
         private val rowsClosed = close(horizontal = true)
@@ -109,13 +109,17 @@ object PlanVision {
                 var greyDark = 0
                 for (i in 0 until n) if (lum[i] < darkT) { darkCount++; if (chroma[i] < GREY) greyDark++ }
                 val greyWalls = darkCount > 0 && greyDark >= darkCount * 0.5f
-                return Mask(
-                    w, h,
-                    BooleanArray(n) { lum[it] < darkT && (!greyWalls || chroma[it] < GREY) },
-                    BooleanArray(n) { lum[it] < inkT },
-                    if (greyWalls) BooleanArray(n) { blue[it] >= 18 && lum[it] in 70..225 } else BooleanArray(n),
-                    brochure = greyWalls,
-                )
+                val darkMask = BooleanArray(n) { lum[it] < darkT && (!greyWalls || chroma[it] < GREY) }
+                val inkMask = BooleanArray(n) { lum[it] < inkT }
+                val glassMask = if (greyWalls) BooleanArray(n) { blue[it] >= 18 && lum[it] in 70..225 } else BooleanArray(n)
+                // Thin-line CAD drawings / printout photos have very few solid dark pixels; use the lighter ink mask
+                // with wider double-line closing so faint parallel wall lines merge into solid walls.
+                val thinCad = darkCount < n * 0.04f && glassMask.count { it } < n * 0.001f
+                return if (thinCad) {
+                    Mask(w, h, inkMask, inkMask, BooleanArray(n), brochure = false)
+                } else {
+                    Mask(w, h, darkMask, inkMask, glassMask, brochure = greyWalls)
+                }
             }
 
             private const val GREY = 24

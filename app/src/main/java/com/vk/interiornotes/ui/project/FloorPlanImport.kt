@@ -195,6 +195,23 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
             imagePath = r.path, imageW = r.w, imageH = r.h, rooms = r.rooms, feet = feet, mask = r.mask, texts = r.texts,
             onCancel = { read = null; onClose() },
             onRetryWithAi = { runAiRead(r.path, r.w, r.h) },
+            onRotate = { current ->
+                status = "Rotating plan…"
+                scope.launch {
+                    val rotated = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val (rw, rh) = PlanImage.rotate(r.path, 90) ?: (r.w to r.h)
+                            val mask = PlanVision.load(r.path)
+                            val texts = runCatching { PlanOcr.read(r.path) }.getOrDefault(emptyList())
+                            val rooms = FloorPlan.rotate(FloorPlan.Result(current), 90).rooms
+                            PlanRead(r.path, rw, rh, rooms, mask, texts)
+                        }
+                    }
+                    status = null
+                    rotated.onSuccess { read = it }
+                        .onFailure { Toast.makeText(context, "Rotate failed: ${it.message}", Toast.LENGTH_SHORT).show() }
+                }
+            },
             onConfirm = { chosen ->
                 read = null
                 scope.launch {

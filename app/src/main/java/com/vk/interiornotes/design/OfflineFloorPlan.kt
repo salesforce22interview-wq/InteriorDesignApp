@@ -147,6 +147,23 @@ object OfflineFloorPlan {
     }
 
     /**
+     * One room from a single tap inside it ([tapX], [tapY] in image pixels): scans outward to the enclosing walls,
+     * snaps to their inner faces, then reads name, size, doors and windows inside.
+     */
+    fun roomFromTap(
+        mask: PlanVision.Mask, imageW: Float, imageH: Float, tapX: Float, tapY: Float,
+        texts: List<PlanOcr.TextBox>, mmPerPx: Float?, fallbackName: String,
+    ): FloorPlan.Room? {
+        val sx = mask.w / imageW
+        val sy = mask.h / imageH
+        val mb = findRoomBox(mask, tapX * sx, tapY * sy)
+        val bw = mb[2] - mb[0]; val bh = mb[3] - mb[1]
+        if (bw < mask.minT * 4 || bh < mask.minT * 4 || bw > mask.w * 0.85f || bh > mask.h * 0.85f) return null
+        val ib = floatArrayOf(mb[0] / sx, mb[1] / sy, mb[2] / sx, mb[3] / sy)
+        return roomFromBox(mask, imageW, imageH, ib, texts, mmPerPx, snap = false, fallbackName = fallbackName)
+    }
+
+    /**
      * One room from a box the user dragged on the plan ([box] = `[x0, y0, x1, y1]` in image pixels of an [imageW] x
      * [imageH] image). With [snap] the edges move to the nearest wall faces, but only a little, so beds and counters
      * inside can't pull them in. Name and size come from the text read inside the box; without a readable size,
@@ -159,7 +176,7 @@ object OfflineFloorPlan {
         val sx = (mask?.w ?: imageW.toInt()) / imageW
         val sy = (mask?.h ?: imageH.toInt()) / imageH
         var mb = floatArrayOf(min(box[0], box[2]) * sx, min(box[1], box[3]) * sy, max(box[0], box[2]) * sx, max(box[1], box[3]) * sy)
-        if (snap && mask != null) mb = PlanVision.snapRoom(mask, mb, outward = 0.12f, inward = 0.08f)
+        if (snap && mask != null) mb = PlanVision.snapRoom(mask, mb, outward = 0.25f, inward = 0.25f)
         val ib = floatArrayOf(mb[0] / sx, mb[1] / sy, mb[2] / sx, mb[3] / sy)
         val bw = ib[2] - ib[0]
         val bh = ib[3] - ib[1]

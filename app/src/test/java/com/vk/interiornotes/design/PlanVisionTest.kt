@@ -268,6 +268,22 @@ class PlanVisionTest {
     private fun describe(r: FloorPlan.Room) = "box=${r.box.map { it.toInt() }} open=${r.openSides} " +
         r.openings.joinToString { "${it.type}@${it.side} ${it.offsetMm.toInt()}+${it.widthMm.toInt()}" }
 
+    @Test fun brochureSingleTapInsideMasterBedroomFindsWholeRoom() {
+        val m = brochure()
+        val fw = m.w.toFloat(); val fh = m.h.toFloat()
+        val size = listOf(PlanOcr.TextBox("13'0\" X 11'0\"", 147f, 412f, 215f, 425f))
+        val r = OfflineFloorPlan.roomFromTap(m, fw, fh, 190f, 450f, size, null, "Room 1")!!
+        val info = describe(r)
+        assertEquals(info, 108f, r.box[1] / 1000f * fw, 4f)
+        assertEquals(info, 291f, r.box[3] / 1000f * fw, 4f)
+        assertEquals(info, 378f, r.box[0] / 1000f * fh, 4f)
+        assertEquals(info, 526f, r.box[2] / 1000f * fh, 4f)
+        assertTrue(info, r.openings.any { it.side == "top" && it.type == "door" })
+        assertTrue(info, r.openings.any { it.side == "right" && it.type == "door" })
+        assertTrue(info, r.openings.any { it.side == "bottom" && it.type == "window" })
+        assertTrue(info, r.openings.any { it.side == "left" && it.type == "window" })
+    }
+
     @Test fun brochureMasterBedroomHasBothDoorsAndBothWindows() {
         val m = brochure()
         val fw = m.w.toFloat(); val fh = m.h.toFloat()

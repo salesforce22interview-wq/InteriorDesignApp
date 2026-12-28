@@ -266,17 +266,9 @@ fun FloorPlanReview(
         moveCount++
     }
 
-    /** A room from the box the user dragged ([a]–[e], image pixels), or that room's new box when redrawing. */
-    fun placeRoom(a: Offset, e: Offset) {
-        val k = mmPerPx() ?: run {
-            // No size known yet: a provisional scale keeps proportions until the first printed size is typed in.
-            3500f / max(kotlin.math.abs(e.x - a.x), kotlin.math.abs(e.y - a.y))
-        }
+    /** Applies a newly detected [room] (either replacing [redraw] or adding a new room and sharing doors). */
+    fun commitRoom(room: FloorPlan.Room) {
         val target = redraw
-        val room = OfflineFloorPlan.roomFromBox(
-            mask, imageW.toFloat(), imageH.toFloat(), floatArrayOf(a.x, a.y, e.x, e.y), texts, k, snap,
-            target?.name ?: "Room ${edits.size + 1}",
-        )
         if (target != null) {
             val keep = !target.estimated
             val fresh = EditRoom(room)
@@ -302,6 +294,29 @@ fun FloorPlanReview(
         }
         selOpening = null
         moveCount++
+    }
+
+    /** A room from the box the user dragged ([a]–[e], image pixels), or that room's new box when redrawing. */
+    fun placeRoom(a: Offset, e: Offset) {
+        val k = mmPerPx() ?: run {
+            3500f / max(kotlin.math.abs(e.x - a.x), kotlin.math.abs(e.y - a.y))
+        }
+        val room = OfflineFloorPlan.roomFromBox(
+            mask, imageW.toFloat(), imageH.toFloat(), floatArrayOf(a.x, a.y, e.x, e.y), texts, k, snap,
+            redraw?.name ?: "Room ${edits.size + 1}",
+        )
+        commitRoom(room)
+    }
+
+    /** A room from a single tap inside it ([ip] in image pixels). */
+    fun tapRoom(ip: Offset): Boolean {
+        val m = mask ?: return false
+        val room = OfflineFloorPlan.roomFromTap(
+            m, imageW.toFloat(), imageH.toFloat(), ip.x, ip.y, texts, mmPerPx(),
+            redraw?.name ?: "Room ${edits.size + 1}",
+        ) ?: return false
+        commitRoom(room)
+        return true
     }
 
     fun onTap(pos: Offset) {
@@ -334,8 +349,8 @@ fun FloorPlanReview(
                 }
                 Text(
                     when {
-                        redraw != null -> "Drag a new box around ${redraw!!.name.ifBlank { "the room" }}, roughly along its walls."
-                        drawing -> "Drag a box around each room, roughly along its walls; it snaps to the walls and finds doors and windows. Pinch to zoom."
+                        redraw != null -> "Tap inside ${redraw!!.name.ifBlank { "the room" }} or drag a rough box around it."
+                        drawing -> "Tap inside a room (or drag a rough box around it) — it snaps to the walls and finds doors and windows. Pinch to zoom."
                         else -> "Orange = door, blue = window, dashed = open side. Drag a door or window along the walls to move it; tap a room to edit it; pinch to zoom."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -377,7 +392,7 @@ fun FloorPlanReview(
                                     val tol = start?.second ?: return@awaitEachGesture
                                     if (d != null && kotlin.math.abs(d.second.x - d.first.x) > tol * 2 && kotlin.math.abs(d.second.y - d.first.y) > tol * 2) {
                                         placeRoom(d.first, d.second)
-                                    } else {
+                                    } else if (start == null || !tapRoom(start.first)) {
                                         onTap(down.position)
                                     }
                                     return@awaitEachGesture

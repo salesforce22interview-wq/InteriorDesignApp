@@ -207,6 +207,19 @@ class PlanVisionTest {
         assertTrue("box=${r.box} openings=${r.openings}", r.openings.any { it.type == "door" && it.side == "right" })
     }
 
+    @Test fun offlineParserMergesSplitOcrSizeFragments() {
+        val texts = listOf(
+            PlanOcr.TextBox("BEDROOM", 200f, 205f, 300f, 230f),
+            PlanOcr.TextBox("10'8\"", 185f, 238f, 230f, 260f),
+            PlanOcr.TextBox("X", 236f, 239f, 250f, 260f),
+            PlanOcr.TextBox("10'0\" (3.25 X 3.05)", 256f, 238f, 340f, 260f),
+        )
+        val rooms = OfflineFloorPlan.parse(plan(arc = true), w.toFloat(), h.toFloat(), texts)
+        assertEquals(1, rooms.size)
+        assertEquals(10 * 304.8f + 8 * 25.4f, rooms.single().widthMm, 2f)
+        assertEquals(10 * 304.8f, rooms.single().depthMm, 2f)
+    }
+
     @Test fun batchedReadsAreMatchedByImageNumber() {
         val reads = FloorPlan.parseRoomReads(
             """{"rooms":[{"image":2,"box_2d":[1,2,3,4],"sides":{"top":{"wall":false}}},

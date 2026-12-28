@@ -60,7 +60,12 @@ object OfflineFloorPlan {
             val bw = b[2] - b[0]; val bh = b[3] - b[1]
             if (bw < 12f || bh < 12f) null else sqrt((sz.first * sz.second) / (bw * bh))
         }.sorted()
-        val medianScale = scales.getOrNull(scales.size / 2)
+        val medianScale = scales.getOrNull(scales.size / 2) ?: run {
+            // If no printed sizes were readable, derive a proportional scale from the median room box (~3200 mm)
+            // so toilets and utility rooms stay proportionally smaller than bedrooms and living areas.
+            val spans = rawBoxes.map { max(it[2] - it[0], it[3] - it[1]) }.filter { it >= 12f }.sorted()
+            spans.getOrNull(spans.size / 2)?.let { 3200f / it }
+        }
 
         // 3. Build rooms with sizes, open sides, and openings (doors + windows).
         val rooms = seeds.mapIndexed { i, s ->
@@ -135,8 +140,32 @@ object OfflineFloorPlan {
         return FloorPlan.shareDoors(rooms, imageW, imageH)
     }
 
+    /** Merges OCR boxes that sit on the same horizontal line (e.g. `10'8"` + `X` + `10'0"`). */
+    private fun mergeSameLine(raw: List<PlanOcr.TextBox>): List<PlanOcr.TextBox> {
+        if (raw.size <= 1) return raw
+        val sorted = raw.sortedWith(compareBy({ it.cy }, { it.x0 }))
+        val out = mutableListOf<PlanOcr.TextBox>()
+        for (tb in sorted) {
+            val prev = out.lastOrNull()
+            if (prev != null &&
+                abs(prev.cy - tb.cy) <= max(prev.h, tb.h) * 0.6f &&
+                (tb.x0 - prev.x1) in -max(prev.h, tb.h) * 0.5f..max(prev.h, tb.h) * 2.5f
+            ) {
+                out[out.lastIndex] = PlanOcr.TextBox(
+                    text = "${prev.text} ${tb.text}",
+                    x0 = min(prev.x0, tb.x0), y0 = min(prev.y0, tb.y0),
+                    x1 = max(prev.x1, tb.x1), y1 = max(prev.y1, tb.y1),
+                )
+            } else {
+                out += tb
+            }
+        }
+        return out
+    }
+
     /** Pairs room-name text boxes with nearby printed-size text boxes to form room seeds. */
-    private fun findSeeds(texts: List<PlanOcr.TextBox>, imageW: Float, imageH: Float): List<Seed> {
+    private fun findSeeds(rawTexts: List<PlanOcr.TextBox>, imageW: Float, imageH: Float): List<Seed> {
+        val texts = mergeSameLine(rawTexts)
         val used = BooleanArray(texts.size)
         val seeds = mutableListOf<Seed>()
         val maxDy = max(40f, imageH * 0.08f)

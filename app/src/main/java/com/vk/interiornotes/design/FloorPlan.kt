@@ -349,16 +349,23 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
     /** The two sizes in a printed room size like 10'8" X 10'0", 10'-8"x10', 3.25 x 3.05 m or 3250 x 3050, in mm. */
     fun parsePrinted(printed: String): Pair<Float, Float>? {
         val s = printed.lowercase()
-            .replace('’', '\'').replace('‘', '\'').replace('′', '\'').replace('´', '\'')
+            .replace('’', '\'').replace('‘', '\'').replace('′', '\'').replace('´', '\'').replace('`', '\'')
             .replace('”', '"').replace('“', '"').replace('″', '"').replace("''", "\"")
-        val parts = s.split(Regex("""\s*(?:x|×|\*|by)\s*""")).filter { p -> p.any { it.isDigit() } }
-        if (parts.size != 2) return null
+        // If a line has both feet and metres like `10'8" x 10'0" (3.25 x 3.05)`, try the part before '(' first.
+        if ('(' in s) parsePrinted(s.substringBefore('('))?.let { return it }
+        val rawParts = s.split(Regex("""\s*(?:x|×|\*|by)\s*""")).filter { p -> p.any { it.isDigit() } }
+        val parts = if (rawParts.size >= 2) rawParts.take(2) else return null
         val feetInch = Regex("""(\d+(?:\.\d+)?)\s*'\s*-?\s*(\d+(?:\.\d+)?)?""")
         val number = Regex("""\d+(?:\.\d+)?""")
-        if (parts.all { feetInch.containsMatchIn(it) }) {
+        if (parts.any { feetInch.containsMatchIn(it) }) {
             val mm = parts.map { p ->
-                val m = feetInch.find(p)!!
-                m.groupValues[1].toFloat() * 304.8f + (m.groupValues[2].toFloatOrNull() ?: 0f) * 25.4f
+                val m = feetInch.find(p)
+                if (m != null) {
+                    m.groupValues[1].toFloat() * 304.8f + (m.groupValues[2].toFloatOrNull() ?: 0f) * 25.4f
+                } else {
+                    val v = number.find(p)?.value?.toFloatOrNull() ?: return null
+                    if (v < 40f) v * 304.8f else return null
+                }
             }
             return mm[0] to mm[1]
         }
@@ -366,6 +373,7 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
         val mm = when {
             "mm" in s || n.all { it >= 300f } -> n
             "cm" in s -> n.map { it * 10f }
+            "ft" in s || "feet" in s -> n.map { it * 304.8f }
             Regex("""\d\s*m\b""").containsMatchIn(s) || (n.all { it < 15f } && s.contains('.')) -> n.map { it * 1000f }
             n.all { it < 40f } -> n.map { it * 304.8f }
             else -> return null

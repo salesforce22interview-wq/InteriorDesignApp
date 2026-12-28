@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -173,7 +174,7 @@ class WalkthroughTest {
             File(context.filesDir, "$name.xml").outputStream().use { device.dumpWindowHierarchy(it) }
             device.takeScreenshot(File(context.filesDir, "$name.png"))
             File(context.filesDir, "$name.semantics.txt").writeText(
-                rule.onRoot(useUnmergedTree = true).printToString(),
+                onRoot(useUnmergedTree = true).printToString(),
             )
         }.onFailure { Log.e(TAG, "could not dump $name: ${it.message}") }
     }

@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interior Site Notes — Client Presentation</title>
+<style>
+  :root {
+    --bg: #0f1720; --panel: #17212c; --ink: #eef2f6; --muted: #9fb0c2;
+    --brand: #f26b1d; --brand2: #ffb27a; --ok: #3ccf8e; --blue: #5aa9ff; --line: #26323f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", Roboto, system-ui, -apple-system, sans-serif; overflow: hidden; }
+  .deck { position: relative; width: 100vw; height: 100vh; }
+  .slide { position: absolute; inset: 0; padding: 5vh 6vw 9vh; display: flex; flex-direction: column;
+    opacity: 0; pointer-events: none; transform: translateX(40px); transition: opacity .45s, transform .45s; overflow-y: auto; }
+  .slide.active { opacity: 1; pointer-events: auto; transform: none; }
+  .slide.prev { transform: translateX(-40px); }
+  h1 { font-size: clamp(34px, 5.4vw, 72px); margin: 0 0 .2em; line-height: 1.05; }
+  h2 { font-size: clamp(26px, 3.2vw, 44px); margin: 0 0 .5em; }
+  h2 .tag { font-size: .45em; vertical-align: middle; background: var(--brand); color: #fff; padding: .25em .7em;
+    border-radius: 999px; margin-left: .6em; font-weight: 600; }
+  p, li { font-size: clamp(15px, 1.35vw, 20px); line-height: 1.5; color: var(--muted); }
+  b, strong { color: var(--ink); }
+  .accent { color: var(--brand); }
+  .row { display: flex; gap: 4vw; align-items: flex-start; flex: 1; min-height: 0; }
+  .col { flex: 1; min-width: 0; }
+  .grid { display: grid; gap: 14px; }
+  .g2 { grid-template-columns: repeat(2, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; }
+  .card h3 { margin: 0 0 6px; font-size: clamp(16px, 1.4vw, 21px); }
+  .card p { margin: 0; font-size: clamp(13px, 1.1vw, 16px); }
+  .card .ico { font-size: 26px; }
+  ul.ticks { list-style: none; padding: 0; margin: 0; }
+  ul.ticks li { padding-left: 1.6em; position: relative; margin: .35em 0; }
+  ul.ticks li::before { content: "✓"; position: absolute; left: 0; color: var(--ok); font-weight: 700; }
+
+  /* phone mockup with hotspots */
+  .phone { position: relative; height: min(68vh, 600px); aspect-ratio: 461 / 1024; border-radius: 30px; padding: 10px;
+    background: #050a10; box-shadow: 0 25px 60px rgba(0,0,0,.55), 0 0 0 2px #2a3644; flex: none; margin: 0; }
+  .phone.lg { height: min(74vh, 660px); }
+  .phone img { width: 100%; height: 100%; display: block; border-radius: 22px; object-fit: cover; }
+  .hot { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 0;
+    background: var(--brand); color: #fff; font-weight: 700; cursor: pointer; font-size: 13px;
+    box-shadow: 0 0 0 0 rgba(242,107,29,.7); animation: pulse 2s infinite; z-index: 2; }
+  .hot.on { background: var(--blue); animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(242,107,29,.7) } 70% { box-shadow: 0 0 0 12px rgba(242,107,29,0) } 100% { box-shadow: 0 0 0 0 rgba(242,107,29,0) } }
+  .explain { min-height: 120px; }
+  .explain .card { border-color: var(--brand); }
+  .hint { font-size: 13px; color: var(--muted); opacity: .8; }
+
+  /* feature map */
+  .tile { cursor: pointer; transition: transform .15s, border-color .15s; }
+  .tile:hover { transform: translateY(-3px); border-color: var(--brand); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 8px 14px; border-radius: 999px;
+    cursor: pointer; font-size: 14px; }
+  .chip.on { background: var(--brand); border-color: var(--brand); }
+
+  /* inputs */
+  table { width: 100%; border-collapse: collapse; font-size: clamp(13px, 1.1vw, 16px); }
+  th, td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--muted); font-weight: 600; }
+  input[type=number], select { width: 90px; background: #0b121a; color: var(--ink); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 8px; font-size: 15px; }
+  .total { font-size: clamp(22px, 2.4vw, 34px); color: var(--ink); font-weight: 700; }
+
+  /* timeline */
+  .steps { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .step { flex: 1; min-width: 120px; text-align: center; padding: 14px 8px; border-radius: 14px; background: var(--panel);
+    border: 1px solid var(--line); cursor: pointer; font-weight: 600; }
+  .step.on { border-color: var(--brand); background: #2a1a10; }
+  .step small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; }
+
+  /* chrome */
+  .bar { position: fixed; left: 0; bottom: 0; height: 4px; background: var(--brand); transition: width .4s; z-index: 5; }
+  .nav { position: fixed; bottom: 14px; right: 18px; display: flex; gap: 8px; align-items: center; z-index: 5; }
+  .nav button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 12px; cursor: pointer; font-size: 14px; }
+  .nav button:hover { border-color: var(--brand); }
+  .count { color: var(--muted); font-size: 13px; min-width: 60px; text-align: center; }
+  .brandmark { position: fixed; bottom: 18px; left: 22px; color: var(--muted); font-size: 13px; z-index: 5; }
+  .overview { position: fixed; inset: 0; background: rgba(8,12,18,.96); z-index: 10; display: none; padding: 4vh 4vw; overflow-y: auto; }
+  .overview.show { display: block; }
+  .overview .grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .overview .card { cursor: pointer; } .overview .card:hover { border-color: var(--brand); }
+  .hero { background: radial-gradient(1200px 600px at 80% 20%, #3a1d0b 0%, transparent 60%), radial-gradient(900px 500px at 10% 90%, #0d2a44 0%, transparent 60%); }
+  .stat { font-size: clamp(30px, 3.6vw, 52px); font-weight: 800; color: var(--brand); }
+  video { width: 100%; max-height: 72vh; border-radius: 18px; background: #000; border: 1px solid var(--line); }
+  .kbd { border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 12px; color: var(--ink); }
+  @media (max-width: 640px) { .row { flex-direction: column; } .phone, .phone.lg { height: auto; width: 70vw; } .g3, .g4 { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+<!-- 1. Title -->
+<section class="slide hero" data-title="Welcome">
+  <div style="margin:auto 0">
+    <p class="accent" style="font-weight:700;letter-spacing:.12em">INTERIOR SITE NOTES</p>
+    <h1>From site visit to signed quotation,<br><span class="accent">all on one phone.</span></h1>
+    <p style="max-width:780px">Measure walls, sketch to scale, design rooms in 3D by just describing them, estimate the cost
+      and send a branded quotation for the client to sign, all before you leave the site.</p>
+    <div class="grid g4" style="max-width:900px;margin-top:28px">
+      <div class="card"><div class="stat">60+</div><p>features built for site work</p></div>
+      <div class="card"><div class="stat">16</div><p>furniture types in the 3D designer</p></div>
+      <div class="card"><div class="stat">4</div><p>export formats: PDF, JPEG, DXF, SVG</p></div>
+      <div class="card"><div class="stat">100%</div><p>works offline on site</p></div>
+    </div>
+    <p class="hint" style="margin-top:26px">Use <span class="kbd">←</span> <span class="kbd">→</span> or the buttons to move ·
+      <span class="kbd">O</span> for all slides · <span class="kbd">F</span> for full screen · tap the orange dots on screenshots.</p>
+  </div>
+</section>
+
+<!-- 2. Problem -->
+<section class="slide" data-title="The problem on site">
+  <h2>The problem on site today</h2>
+  <div class="grid g3">
+    <div class="card"><div class="ico">📏</div><h3>Paper measurements</h3><p>Sizes scribbled on paper get lost, misread or mixed up between rooms.</p></div>
+    <div class="card"><div class="ico">🔁</div><h3>Several site visits</h3><p>A missed beam or socket means going back before the design can start.</p></div>
+    <div class="card"><div class="ico">🖥️</div><h3>Design happens later, in the office</h3><p>The client waits days to see what their room could look like.</p></div>
+    <div class="card"><div class="ico">🧮</div><h3>Manual estimates</h3><p>Rates in one place, sizes in another: totals take hours and errors creep in.</p></div>
+    <div class="card"><div class="ico">📄</div><h3>Unbranded documents</h3><p>Quotations from Word or WhatsApp text don't look professional.</p></div>
+    <div class="card"><div class="ico">✍️</div><h3>No proof of approval</h3><p>"I never agreed to that size" disputes, with no signature to refer to.</p></div>
+  </div>
+  <p style="margin-top:20px"><b>Interior Site Notes fixes every one of these</b>, and it works with no signal at the site.</p>
+</section>
+
+<!-- 3. Feature map -->
+<section class="slide" data-title="Feature map">
+  <h2>Everything the app does <span class="tag">tap a tile to jump</span></h2>
+  <div class="grid g4" id="featureMap"></div>
+</section>
+
+<!-- 4. Projects -->
+<section class="slide" data-title="Projects & clients" id="s-projects">
+  <h2>Projects &amp; clients</h2>
+  <div class="row">
+    <div class="phone" data-hotspots="projects"><img src="assets/projects.png" alt="Projects screen"></div>
+    <div class="col">
+      <ul class="ticks">
+        <li><b>One project per client site</b>, with owner name, contact number and who took the measurements.</li>
+        <li><b>Location:</b> capture GPS in one tap, paste a Google Maps link, or share a place from Maps straight into a project.</li>
+        <li><b>Status colours</b> on the list and project page: Draft, In progress, Completed.</li>
+        <li><b>Notes</b> for budget, style and timeline.</li>
+        <li><b>Your business identity:</b> name, phone, address and logo appear on every PDF and image. Your logo replaces the default icon once the profile is set up.</li>
+        <li><b>Backup &amp; restore</b> one tap away on the home screen.</li>
+      </ul>
+      <div class="explain" data-for="projects"><p class="hint">Tap an orange dot on the screen to see what it does.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Rooms -->
+<section class="slide" data-title="Rooms & wall capture" id="s-rooms">
+  <h2>Rooms &amp; wall capture</h2>
+  <div class="row">
+    <div class="phone" data-hotspots="room"><img src="assets/room.png" alt="Room screen"></div>
+    <div class="col">
+      <ul class="ticks">
+        <li><b>Quick room presets:</b> Master Bedroom (MBR), Children's (CBR), Guest (GBR), Kitchen, Living Room, or any custom name. Add several at once.</li>
+        <li><b>Client requirements card:</b> wardrobe, loft, TV unit, material, budget, plus reference photos from the client.</li>
+        <li><b>Three ways to capture a wall:</b> take a photo, pick from the gallery (any image format), or start a blank sketch.</li>
+        <li><b>3D design card</b> shows how many items are placed. Open it or change it by voice.</li>
+        <li>Each wall keeps its own <b>notes and voice memos</b>.</li>
+      </ul>
+      <div class="explain" data-for="room"><p class="hint">Tap an orange dot on the screen.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Sketch editor -->
+<section class="slide" data-title="Sketch editor" id="s-sketch">
+  <h2>Sketch editor</h2>
+  <div class="row">
+    <div class="phone" data-hotspots="sketch"><img src="assets/sketch.png" alt="Sketch editor"></div>
+    <div class="col">
+      <div class="grid g2">
+        <div class="card"><h3>✋ Select</h3><p>Tap a line to enter its size; drag corners and whole elements to adjust.</p></div>
+        <div class="card"><h3>✏️ Draw</h3><p>Draw roughly with a finger; lines are straightened automatically.</p></div>
+        <div class="card"><h3>📐 Corners</h3><p>Tap each corner, then close the shape: perfect for walls.</p></div>
+        <div class="card"><h3>⬜ Box</h3><p>Windows, doors, niches and cabinets inside a wall.</p></div>
+        <div class="card"><h3>📍 Markers</h3><p>Switches, sockets, AC points, plumbing, each with a note.</p></div>
+        <div class="card"><h3>🏷️ Labels</h3><p>Name any shape, e.g. "Beam" or "Window".</p></div>
+      </div>
+      <p>Plus <b>undo / redo</b>, pinch to <b>zoom</b>, one-finger <b>pan</b>, fit to screen, and work directly <b>over a wall photo</b>.</p>
+      <div class="explain" data-for="sketch"><p class="hint">Tap an orange dot on the screen.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. Smart measurements -->
+<section class="slide" data-title="Smart measurements" id="s-measure">
+  <h2>Smart measurements <span class="tag">try it</span></h2>
+  <div class="row">
+    <div class="col">
+      <ul class="ticks">
+        <li><b>Any unit, short labels:</b> mm, cm, m, in, ft, and ft + in with fractions (½, ¼, ⅛).</li>
+        <li><b>Auto gaps:</b> place a box inside a wall and the four distances to the borders are calculated for you.</li>
+        <li><b>Live updates:</b> move or resize the inner box and every gap size changes as you drag.</li>
+        <li><b>Snap to lines:</b> new lines join existing lines instead of crossing them.</li>
+        <li><b>No overlapping labels:</b> sizes rearrange themselves so every value stays readable.</li>
+        <li><b>Stays on the page:</b> dragged elements can't be lost outside the drawing area.</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="card">
+        <h3>Unit converter, the way the app shows sizes</h3>
+        <p style="margin:10px 0">Enter a size:</p>
+        <input type="number" id="convVal" value="3600"> <select id="convUnit">
+          <option value="1">mm</option><option value="10">cm</option><option value="1000">m</option>
+          <option value="25.4">in</option><option value="304.8">ft</option></select>
+        <table style="margin-top:14px" id="convOut"></table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. AI -->
+<section class="slide" data-title="AI assistance" id="s-ai">
+  <h2>AI that saves hours <span class="tag">tap a card</span></h2>
+  <div class="grid g3" id="aiCards">
+    <div class="card tile" data-more="Take a photo of a wall. The AI finds the corners, beams, windows and doors, corrects the perspective, and draws a clean to-scale sketch, just as if you had drawn it by hand. A beam on top of the wall shows up in the sketch too."><div class="ico">📸➜📐</div><h3>Photo to sketch</h3><p>Corners, beams and openings detected from a wall photo.</p></div>
+    <div class="card tile" data-more="Photograph or upload the flat's floor plan. The app reads every room and its dimensions, lets you review them, then creates all the rooms with their sizes in one tap."><div class="ico">🗺️</div><h3>Floor plan import</h3><p>Every room and size created from the builder's plan.</p></div>
+    <div class="card tile" data-more="Say or type what the client wants: 'wardrobe with centre bed and full wall loft', 'make the wardrobe walnut', 'move the bed to the right wall'. The design updates instantly."><div class="ico">🗣️</div><h3>Design by voice</h3><p>Plain-language commands build and change the 3D room.</p></div>
+    <div class="card tile" data-more="Attach a photo from Pinterest or the client's phone. The assistant picks out the furniture style and places a matching item in the 3D room so the client sees how it would look."><div class="ico">🖼️</div><h3>Reference photos</h3><p>Client inspiration turned into placed furniture.</p></div>
+    <div class="card tile" data-more="No signal at site? A built-in offline understanding of common phrases still places wardrobes, beds, lofts and more. The badge shows Offline or AI so you always know."><div class="ico">📴</div><h3>Works offline</h3><p>Common commands understood with no internet.</p></div>
+    <div class="card tile" data-more="Business settings include an AI section with a connection test, so setup problems are found in seconds, not on site in front of a client."><div class="ico">🔌</div><h3>One-tap AI check</h3><p>Test the AI connection from settings.</p></div>
+  </div>
+  <div class="explain" id="aiMore" style="margin-top:16px"><p class="hint">Tap any card for details.</p></div>
+</section>
+
+<!-- 9. 3D designer -->
+<section class="slide" data-title="3D room designer" id="s-3d">
+  <h2>3D room designer <span class="tag">to scale</span></h2>
+  <div class="row">
+    <div class="phone lg" data-hotspots="d3"><img src="assets/design3d.png" alt="3D designer"></div>
+    <div class="col">
+      <ul class="ticks">
+        <li><b>Built from the real measurements</b> of the room, or set the room size by hand.</li>
+        <li><b>3D view and Top view:</b> drag to rotate, or use one-tap views: <b>Straight view</b>, Left wall, Right wall, Entrance wall, 3D corner.</li>
+        <li><b>Drag and drop</b> furniture to any wall in Top view; <b>drag handles</b> to resize length and depth.</li>
+        <li><b>Every item labelled with its size</b>, e.g. Wardrobe 1800 × 2100 mm.</li>
+        <li><b>10 finishes:</b> oak, walnut, teak, white, grey, beige, black, blue, sage, blush. Mirror shapes: rectangle, round, arch, oval.</li>
+        <li><b>Undo</b>, edit any item precisely, <b>share as an image</b>, and include it in the PDF.</li>
+        <li>Designed items flow <b>straight into the estimate</b>.</li>
+      </ul>
+      <div class="explain" data-for="d3"><p class="hint">Tap an orange dot on the screen.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 10. Catalogue -->
+<section class="slide" data-title="Furniture catalogue" id="s-catalog">
+  <h2>Furniture catalogue <span class="tag">tap an item</span></h2>
+  <div class="chips" id="catChips"></div>
+  <div class="row" style="margin-top:20px">
+    <div class="col"><div class="card" id="catCard" style="min-height:180px"></div></div>
+    <div class="col"><p>Every item comes with sensible <b>standard sizes and finishes</b> that you can change by voice, by typing, or by dragging.
+      Lofts automatically sit on top of wardrobes, and side tables follow the bed when it moves.</p></div>
+  </div>
+</section>
+
+<!-- 11. Estimate -->
+<section class="slide" data-title="Estimate & rate card" id="s-estimate">
+  <h2>Estimate &amp; rate card <span class="tag">live calculator</span></h2>
+  <div class="row">
+    <div class="col">
+      <ul class="ticks">
+        <li><b>Set your rates once</b> (per sq ft, running ft or unit); they apply to every project.</li>
+        <li><b>Sizes come from the sketches and 3D design</b>, with no retyping.</li>
+        <li>Items already sketched are <b>not counted twice</b>.</li>
+        <li><b>Totals update live</b> on the project page.</li>
+        <li>Saving rates <b>closes the editor cleanly</b>, so you're straight back to work.</li>
+      </ul>
+      <p class="hint">Sample rates only. In the app you enter your own.</p>
+    </div>
+    <div class="col card">
+      <table id="estTable">
+        <tr><th>Item</th><th>Width (ft)</th><th>Height (ft)</th><th>Rate ₹/sq ft</th><th>Amount</th></tr>
+      </table>
+      <p style="margin:12px 0 0">Subtotal <span id="estSub"></span> · GST 18% <span id="estGst"></span></p>
+      <div class="total">Total <span id="estTotal"></span></div>
+    </div>
+  </div>
+</section>
+
+<!-- 12. Client documents -->
+<section class="slide" data-title="Quotation, sign-off & handover" id="s-docs">
+  <h2>Quotation, sign-off &amp; handover</h2>
+  <div class="grid g3">
+    <div class="card"><div class="ico">🧾</div><h3>Quotation PDF</h3><p>Branded, with the rate card, GST and payment milestones.</p></div>
+    <div class="card"><div class="ico">📧</div><h3>Send to the customer</h3><p>One button sends a copy; the email field offers @gmail.com, @hotmail.com and more.</p></div>
+    <div class="card"><div class="ico">✍️</div><h3>Client sign-off</h3><p>The client signs on the phone; the signature and date appear on the PDF.</p></div>
+    <div class="card"><div class="ico">✅</div><h3>Site readiness checklist</h3><p>Electrical, plumbing, false ceiling and more, plus site issue notes.</p></div>
+    <div class="card"><div class="ico">🚦</div><h3>Execution stage</h3><p>Track each project from design to installation to handover.</p></div>
+    <div class="card"><div class="ico">💬</div><h3>WhatsApp summary</h3><p>A neat text summary of rooms, sizes and totals, ready to forward.</p></div>
+  </div>
+</section>
+
+<!-- 13. Exports -->
+<section class="slide" data-title="Exports & sharing" id="s-export">
+  <h2>Exports &amp; sharing</h2>
+  <div class="grid g4">
+    <div class="card"><div class="ico">📄</div><h3>PDF report</h3><p>Every room and wall, with sizes, notes, photos, 3D design pages and your branding.</p></div>
+    <div class="card"><div class="ico">🖼️</div><h3>JPEG</h3><p>Any sketch or 3D view as an image for WhatsApp.</p></div>
+    <div class="card"><div class="ico">📐</div><h3>DXF</h3><p>Opens in AutoCAD for the drafting team.</p></div>
+    <div class="card"><div class="ico">🧩</div><h3>SVG</h3><p>Sharp vector drawings for any design tool.</p></div>
+  </div>
+  <p style="margin-top:18px">Everything shares through the normal Android share sheet: WhatsApp, Gmail, Drive and more.</p>
+</section>
+
+<!-- 14. Safe & offline -->
+<section class="slide" data-title="Offline, voice & backup" id="s-safe">
+  <h2>Offline, voice notes &amp; backup</h2>
+  <div class="grid g3">
+    <div class="card"><div class="ico">📴</div><h3>Offline first</h3><p>Everything is stored on the phone. Basements and new towers with no signal are fine.</p></div>
+    <div class="card"><div class="ico">🎙️</div><h3>Voice memos</h3><p>Record notes per wall, offline; play them back later in the office.</p></div>
+    <div class="card"><div class="ico">☁️</div><h3>Backup &amp; restore</h3><p>One ZIP with every project, photo and design. Save it to Google Drive and restore on a new phone.</p></div>
+    <div class="card"><div class="ico">🔒</div><h3>Your data stays yours</h3><p>No account required; nothing leaves the phone unless you share it.</p></div>
+    <div class="card"><div class="ico">⚡</div><h3>Fast on site</h3><p>GPS capture, quick room presets and short unit labels keep data entry minimal.</p></div>
+    <div class="card"><div class="ico">📲</div><h3>Easy install</h3><p>A direct APK download, with no app store wait and no ZIP to extract.</p></div>
+  </div>
+</section>
+
+<!-- 15. Video -->
+<section class="slide" data-title="See it in action" id="s-video">
+  <h2>See it in action <span class="tag">real recording</span></h2>
+  <video controls preload="metadata" src="assets/walkthrough.mp4"></video>
+  <p class="hint" style="margin-top:8px">Recorded automatically on a virtual Android phone, with captions: create a project, add rooms, and design the bedroom in 3D.</p>
+</section>
+
+<!-- 16. Workflow -->
+<section class="slide" data-title="A day on site" id="s-flow">
+  <h2>A day on site with the app <span class="tag">tap each step</span></h2>
+  <div class="steps" id="steps"></div>
+  <div class="card" id="stepCard" style="min-height:160px"></div>
+</section>
+
+<!-- 17. Benefits -->
+<section class="slide" data-title="Why clients love it" id="s-why">
+  <h2>What it means for you and your clients</h2>
+  <div class="grid g4">
+    <div class="card"><div class="stat">1</div><p>site visit instead of 2–3</p></div>
+    <div class="card"><div class="stat">Same day</div><p>3D design and quotation</p></div>
+    <div class="card"><div class="stat">0</div><p>retyping between sketch, design and estimate</p></div>
+    <div class="card"><div class="stat">Signed</div><p>approval on every quotation</p></div>
+  </div>
+  <div class="row" style="margin-top:20px">
+    <div class="col"><ul class="ticks">
+      <li>Clients <b>see their room in 3D</b> before they agree to anything.</li>
+      <li><b>Professional, branded documents</b> win more projects.</li>
+      <li><b>Exact sizes</b> mean fewer mistakes at the factory.</li>
+    </ul></div>
+    <div class="col"><ul class="ticks">
+      <li><b>Changes on the spot:</b> "make it walnut", done.</li>
+      <li>A <b>signed record</b> prevents disputes later.</li>
+      <li><b>Backup</b> means no project is ever lost.</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- 18. Close -->
+<section class="slide hero" data-title="Thank you">
+  <div style="margin:auto 0">
+    <h1>Let's design your next project <span class="accent">on site.</span></h1>
+    <p style="max-width:760px">Install the app today and try it on a real site visit.</p>
+    <div class="grid g3" style="max-width:900px;margin-top:20px">
+      <div class="card"><h3>📲 Download</h3><p><a style="color:var(--brand2)" href="https://github.com/salesforce22interview-wq/InteriorDesignApp/releases/tag/latest" target="_blank">Latest APK</a></p></div>
+      <div class="card"><h3>🎬 Demo</h3><p><a style="color:var(--brand2)" href="#" onclick="go(slideIndex('See it in action'));return false">Watch the walkthrough</a></p></div>
+      <div class="card"><h3>🗺️ Features</h3><p><a style="color:var(--brand2)" href="#" onclick="go(2);return false">Back to the feature map</a></p></div>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<div class="bar" id="bar"></div>
+<div class="brandmark">Interior Site Notes</div>
+<div class="nav">
+  <button onclick="toggleOverview()" title="All slides (O)">▦</button>
+  <button onclick="go(cur-1)" title="Previous (←)">◀</button>
+  <span class="count" id="count"></span>
+  <button onclick="go(cur+1)" title="Next (→)">▶</button>
+  <button onclick="fullscreen()" title="Full screen (F)">⛶</button>
+</div>
+<div class="overview" id="overview"><h2>All slides</h2><div class="grid" id="ovGrid"></div></div>
+
+<script>
+const slides = [...document.querySelectorAll('.slide')];
+let cur = 0;
+const slideIndex = t => slides.findIndex(s => s.dataset.title === t);
+
+function go(i) {
+  i = Math.max(0, Math.min(slides.length - 1, i));
+  slides.forEach((s, k) => { s.classList.toggle('active', k === i); s.classList.toggle('prev', k < i); });
+  if (cur !== i) slides[cur].querySelectorAll('video').forEach(v => v.pause());
+  cur = i;
+  document.getElementById('bar').style.width = ((i + 1) / slides.length * 100) + '%';
+  document.getElementById('count').textContent = (i + 1) + ' / ' + slides.length;
+  history.replaceState(null, '', '#' + (i + 1));
+}
+function fullscreen() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+function toggleOverview() { document.getElementById('overview').classList.toggle('show'); }
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, select')) return;
+  if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); go(cur + 1); }
+  if (['ArrowLeft', 'PageUp'].includes(e.key)) go(cur - 1);
+  if (e.key === 'Home') go(0);
+  if (e.key === 'End') go(slides.length - 1);
+  if (e.key.toLowerCase() === 'f') fullscreen();
+  if (e.key.toLowerCase() === 'o') toggleOverview();
+  if (e.key === 'Escape') document.getElementById('overview').classList.remove('show');
+});
+let tx = null;
+document.addEventListener('touchstart', e => tx = e.touches[0].clientX, { passive: true });
+document.addEventListener('touchend', e => {
+  if (tx === null) return;
+  const dx = e.changedTouches[0].clientX - tx;
+  if (Math.abs(dx) > 60) go(cur + (dx < 0 ? 1 : -1));
+  tx = null;
+});
+
+// Overview grid
+document.getElementById('ovGrid').innerHTML = slides.map((s, i) =>
+  `<div class="card" onclick="go(${i});toggleOverview()"><p class="hint">${i + 1}</p><h3>${s.dataset.title}</h3></div>`).join('');
+
+// Feature map
+const features = [
+  ['🏗️', 'Projects & clients', 'Owner, contact, GPS, maps, status colours, branding', 's-projects'],
+  ['🚪', 'Rooms & capture', 'Presets, requirements, photo, gallery, sketch', 's-rooms'],
+  ['📐', 'Sketch editor', 'Select, draw, corners, box, markers, labels', 's-sketch'],
+  ['📏', 'Smart measurements', 'Units, auto gaps, snapping, no overlaps', 's-measure'],
+  ['🤖', 'AI assistance', 'Photo to sketch, floor plans, voice design', 's-ai'],
+  ['🧊', '3D room designer', 'To scale, straight view, drag and resize', 's-3d'],
+  ['🛋️', 'Furniture catalogue', '16 item types, finishes, mirror shapes', 's-catalog'],
+  ['🧮', 'Estimate & rates', 'Rate card, live totals, no double counting', 's-estimate'],
+  ['🧾', 'Quotation & sign-off', 'GST, milestones, signature, checklist', 's-docs'],
+  ['📤', 'Exports', 'PDF, JPEG, DXF, SVG, share anywhere', 's-export'],
+  ['☁️', 'Offline & backup', 'Voice memos, Drive backup, restore', 's-safe'],
+  ['🎬', 'Live demo', 'Real recording of the app', 's-video'],
+];
+document.getElementById('featureMap').innerHTML = features.map(f =>
+  `<div class="card tile" onclick="go(slides.indexOf(document.getElementById('${f[3]}')))"><div class="ico">${f[0]}</div><h3>${f[1]}</h3><p>${f[2]}</p></div>`).join('');
+
+// Hotspots on screenshots: [x%, y%, title, explanation]
+const hotspots = {
+  projects: [
+    [82, 9, 'Backup & restore', 'Save every project, photo and design to one ZIP on Google Drive, and restore it on any phone.'],
+    [93, 9, 'My business', 'Your name, phone, address and logo. Once set, your logo appears here and on every document.'],
+    [50, 18, 'Business setup reminder', 'A one-time prompt so every PDF you share is branded from day one.'],
+    [78, 92.5, 'New project', 'Create a client project: name, measured by, owner, contact, GPS location, Maps link and notes.'],
+  ],
+  room: [
+    [40, 17, 'Client requirements', 'Record exactly what the client asked for: wardrobe, loft, TV unit, material, budget.'],
+    [82, 17, 'Reference photos', 'Attach the client\'s inspiration images to the room.'],
+    [40, 29, '3D design', 'Open the room in 3D. It shows how many items are placed.'],
+    [91, 29, 'Change by voice', 'Speak a change ("add a study table") without opening the editor.'],
+    [18, 93, 'Photo', 'Photograph the wall and mark sizes directly on it, or let AI turn it into a sketch.'],
+    [50, 93, 'Gallery', 'Use an existing wall photo in any image format.'],
+    [82, 93, 'Sketch', 'Start a clean drawing: tap the corners or draw roughly.'],
+  ],
+  sketch: [
+    [58, 9, 'Undo / redo', 'Step back or forward through every change.'],
+    [81, 9, 'Voice note', 'Record a voice memo for this wall, even offline.'],
+    [93, 9, 'Share', 'Export this wall as PDF, JPEG, DXF or SVG.'],
+    [50, 27.3, 'Tap to enter size', 'Every orange + is a line waiting for its measurement. Tap it and type the size in any unit.'],
+    [20, 27.3, 'Drag corners', 'Round handles adjust the shape; everything stays inside the drawing area.'],
+    [56, 81, 'Label', 'Name the shape, e.g. Beam, Window, Door.'],
+    [34, 86.2, 'Auto-straighten', 'Rough finger drawing becomes clean straight lines.'],
+    [50, 91.5, 'Drawing tools', 'Select, Draw, Corners, Box and Markers.'],
+    [92, 74, 'Fit to screen', 'Re-centre the drawing after zooming.'],
+  ],
+  d3: [
+    [22, 15, '3D view / Top view', 'Switch between the 3D model and a to-scale floor plan where you can drag and resize.'],
+    [57, 15, 'Room size & mode', 'Shows Offline or AI, plus the room size taken from your measurements.'],
+    [50, 19.8, 'One-tap views', 'Straight view, Left wall, Right wall, Entrance wall and 3D corner. No fiddly rotating.'],
+    [22, 39.5, 'Size labels', 'Every item shows its real size in the 3D view.'],
+    [45, 73.7, 'Items & Add menu', 'Tap an item to edit size, finish or style; Add opens the full catalogue.'],
+    [45, 82, 'Conversation', 'What you asked for, and exactly what was added.'],
+    [9, 89.8, 'Attach reference', 'Add a photo of furniture the client likes and place it in the room.'],
+    [80, 89.8, 'Speak', 'Describe changes by voice.'],
+    [91, 89.8, 'Send', 'Send a typed command, e.g. "wardrobe with centre bed and full wall loft".'],
+  ],
+};
+document.querySelectorAll('[data-hotspots]').forEach(phone => {
+  const key = phone.dataset.hotspots;
+  const box = document.querySelector(`.explain[data-for="${key}"]`);
+  hotspots[key].forEach((h, i) => {
+    const b = document.createElement('button');
+    b.className = 'hot'; b.textContent = i + 1; b.style.left = h[0] + '%'; b.style.top = h[1] + '%';
+    b.title = h[2];
+    b.onclick = () => {
+      phone.querySelectorAll('.hot').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      box.innerHTML = `<div class="card"><h3>${i + 1}. ${h[2]}</h3><p>${h[3]}</p></div>`;
+    };
+    phone.appendChild(b);
+  });
+});
+
+// AI cards
+document.querySelectorAll('#aiCards .tile').forEach(c => c.onclick = () => {
+  document.getElementById('aiMore').innerHTML = `<div class="card"><h3>${c.querySelector('h3').textContent}</h3><p>${c.dataset.more}</p></div>`;
+});
+
+// Unit converter
+function convert() {
+  const mm = (+document.getElementById('convVal').value || 0) * +document.getElementById('convUnit').value;
+  const totalIn = mm / 25.4, ft = Math.floor(totalIn / 12), inch = totalIn - ft * 12;
+  const frac = Math.round(inch * 8) / 8, whole = Math.floor(frac), eighth = Math.round((frac - whole) * 8);
+  const fr = ['', '⅛', '¼', '⅜', '½', '⅝', '¾', '⅞'][eighth] || '';
+  const rows = [['mm', mm.toFixed(0)], ['cm', (mm / 10).toFixed(1)], ['m', (mm / 1000).toFixed(3)],
+    ['in', totalIn.toFixed(2)], ['ft', (mm / 304.8).toFixed(2)], ['ft + in', `${ft}' ${whole}${fr}"`]];
+  document.getElementById('convOut').innerHTML = rows.map(r => `<tr><th>${r[0]}</th><td><b>${r[1]}</b></td></tr>`).join('');
+}
+['convVal', 'convUnit'].forEach(id => document.getElementById(id).addEventListener('input', convert));
+convert();
+
+// Furniture catalogue: name, icon, default size (mm), finish, note
+const catalog = [
+  ['Wardrobe', '🚪', '1800 × 600 × 2100', 'Oak', 'Placed on a wall of your choice; a loft can sit on top.'],
+  ['Loft', '📦', '1800 × 600 × 600', 'Oak', 'Sits above the wardrobe automatically, or across the full wall when asked.'],
+  ['Bed', '🛏️', '1525 × 2030 × 450 (queen; king and single by voice)', 'Walnut', 'Centred on a wall; side tables move with it.'],
+  ['Side table', '🗄️', '450 × 400 × 550', 'Walnut', 'Added beside the bed.'],
+  ['Dresser', '💄', '900 × 450 × 750', 'Oak', 'Dressing unit for the bedroom.'],
+  ['Study table', '📚', '1200 × 600 × 750', 'Oak', 'Ideal for children\'s and guest rooms.'],
+  ['TV unit', '📺', '1500 × 400 × 500', 'Walnut', 'Low unit on the wall facing the bed or sofa.'],
+  ['Mirror', '🪞', '750 × 35 × 1100', 'Oak frame', 'Shapes: rectangle, round, arch, oval.'],
+  ['Window seating', '🪟', '1500 × 500 × 450', 'Beige', 'Seating along the window wall.'],
+  ['Crockery unit', '🍽️', '1200 × 450 × 2100', 'Walnut', 'Tall storage for the dining area.'],
+  ['Sofa', '🛋️', '2000 × 850 × 800', 'Grey', 'For the living room.'],
+  ['Shoe rack', '👟', '900 × 350 × 900', 'Oak', 'Usually near the entrance wall.'],
+  ['Pooja unit', '🪔', '900 × 450 × 2100', 'Teak', 'Dedicated prayer unit.'],
+  ['Bookshelf', '📖', '900 × 350 × 1800', 'Oak', 'Open shelving.'],
+  ['Kitchen counter', '🍳', '2100 × 600 × 850', 'White', 'Base counter along a kitchen wall.'],
+  ['Wall panel', '🧱', '1500 × 40 × 2400', 'Teak', 'Decorative wall panelling.'],
+];
+const chipsEl = document.getElementById('catChips');
+catalog.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.textContent = c[1] + ' ' + c[0];
+  b.onclick = () => {
+    chipsEl.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    document.getElementById('catCard').innerHTML =
+      `<div class="ico" style="font-size:48px">${c[1]}</div><h3>${c[0]}</h3>
+       <p><b>Standard size (W × D × H):</b> ${c[2]} mm</p><p><b>Default finish:</b> ${c[3]}</p><p>${c[4]}</p>`;
+  };
+  chipsEl.appendChild(b);
+  if (i === 0) b.click();
+});
+
+// Estimate calculator
+const est = [['Wardrobe', 6, 7, 1450], ['Loft', 10, 2.5, 950], ['TV unit', 6, 1.5, 1200], ['Study table', 4, 2.5, 1100]];
+const table = document.getElementById('estTable');
+const money = n => '₹' + Math.round(n).toLocaleString('en-IN');
+est.forEach((r, i) => {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${r[0]}</td>` + [1, 2, 3].map(k => `<td><input type="number" step="0.5" value="${r[k]}" data-r="${i}" data-k="${k}"></td>`).join('') + `<td id="amt${i}"></td>`;
+  table.appendChild(tr);
+});
+function calc() {
+  let sub = 0;
+  est.forEach((r, i) => { const a = r[1] * r[2] * r[3]; sub += a; document.getElementById('amt' + i).textContent = money(a); });
+  document.getElementById('estSub').textContent = money(sub);
+  document.getElementById('estGst').textContent = money(sub * .18);
+  document.getElementById('estTotal').textContent = money(sub * 1.18);
+}
+table.addEventListener('input', e => { const t = e.target; est[t.dataset.r][t.dataset.k] = +t.value || 0; calc(); });
+calc();
+
+// Workflow
+const flow = [
+  ['Arrive', '📍', 'Create the project and capture GPS in one tap. Add the rooms from presets.'],
+  ['Measure', '📏', 'Photo or sketch each wall, tap the lines to enter sizes, mark sockets and beams, and record voice notes.'],
+  ['Design', '🧊', 'Open the room in 3D and say what the client wants. Show the straight view and adjust by dragging.'],
+  ['Estimate', '🧮', 'Your rate card turns the sketches and design into a live total, GST included.'],
+  ['Quote & sign', '✍️', 'Generate the branded quotation PDF with milestones; the client signs on the phone.'],
+  ['Share & back up', '☁️', 'Send it on WhatsApp or email, export DXF for the factory, and back everything up to Drive.'],
+];
+const stepsEl = document.getElementById('steps');
+flow.forEach((f, i) => {
+  const d = document.createElement('div');
+  d.className = 'step'; d.innerHTML = `${f[1]} ${f[0]}<small>Step ${i + 1}</small>`;
+  d.onclick = () => {
+    stepsEl.querySelectorAll('.step').forEach(x => x.classList.remove('on'));
+    d.classList.add('on');
+    document.getElementById('stepCard').innerHTML = `<div class="ico" style="font-size:42px">${f[1]}</div><h3>Step ${i + 1}: ${f[0]}</h3><p>${f[2]}</p>`;
+  };
+  stepsEl.appendChild(d);
+  if (i === 0) d.click();
+});
+
+const start = parseInt(location.hash.slice(1), 10);
+go(Number.isFinite(start) ? start - 1 : 0);
+</script>
+</body>
+</html>

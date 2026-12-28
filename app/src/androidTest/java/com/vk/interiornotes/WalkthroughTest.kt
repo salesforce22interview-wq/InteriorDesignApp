@@ -98,7 +98,7 @@ class WalkthroughTest {
             step("Back to the 3D view")
             tap("3D view")
             pause(1500)
-            pressBack()
+            tapDesc("Back")
         }
 
         // ---------- Sketch with measurements ----------
@@ -119,7 +119,9 @@ class WalkthroughTest {
             tap("Save")
             step("Measurements show on the drawing and update the 3D model")
             pause(2000)
-            pressBack()
+            tapDesc("Back")
+            // Leave the room screen to return to the project tools (Estimate, Quotation, Sign-off).
+            tapDesc("Back")
         }
 
         // ---------- High value: estimate and quotation ----------

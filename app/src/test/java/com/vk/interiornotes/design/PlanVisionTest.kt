@@ -78,7 +78,7 @@ class PlanVisionTest {
     }
 
     @Test fun parsesCommonPrintedFormats() {
-        fun p(s: String) = assertNotNull(s, FloorPlan.parsePrinted(s))!!
+        fun p(s: String): Pair<Float, Float> = FloorPlan.parsePrinted(s).also { assertNotNull(s, it) }!!
         assertEquals(3251.2f, p("10'8\" X 10'0\"").first, 0.5f)
         assertEquals(3048f, p("10'-8\" x 10'").second, 0.5f)
         assertEquals(3962.4f, p("13’0”X11’0”").first, 0.5f)

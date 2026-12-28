@@ -112,10 +112,10 @@ object PlanVision {
                 val darkMask = BooleanArray(n) { lum[it] < darkT && (!greyWalls || chroma[it] < GREY) }
                 val inkMask = BooleanArray(n) { lum[it] < inkT }
                 val glassMask = if (greyWalls) BooleanArray(n) { blue[it] >= 18 && lum[it] in 70..225 } else BooleanArray(n)
-                // Thin-line CAD drawings / printout photos have very few solid dark pixels; use the lighter ink mask
-                // with wider double-line closing so faint parallel wall lines merge into solid walls.
-                val thinCad = darkCount < n * 0.04f && glassMask.count { it } < n * 0.001f
-                return if (thinCad) {
+                // Coloured brochures have blue glass strips and dark grey solid walls; CAD drawings / printout photos
+                // have no glass strips and often thin, lighter double-line walls, so use the ink mask with wider closing.
+                val hasGlass = glassMask.count { it } >= n * 0.001f
+                return if (!hasGlass) {
                     Mask(w, h, inkMask, inkMask, BooleanArray(n), brochure = false)
                 } else {
                     Mask(w, h, darkMask, inkMask, glassMask, brochure = greyWalls)

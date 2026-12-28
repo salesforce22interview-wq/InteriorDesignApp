@@ -143,21 +143,30 @@ object OfflineFloorPlan {
     /** Merges OCR boxes that sit on the same horizontal line (e.g. `10'8"` + `X` + `10'0"`). */
     private fun mergeSameLine(raw: List<PlanOcr.TextBox>): List<PlanOcr.TextBox> {
         if (raw.size <= 1) return raw
-        val sorted = raw.sortedWith(compareBy({ it.cy }, { it.x0 }))
+        val lines = mutableListOf<MutableList<PlanOcr.TextBox>>()
+        for (tb in raw.sortedBy { it.cy }) {
+            val line = lines.firstOrNull { grp ->
+                val ref = grp.first()
+                abs(ref.cy - tb.cy) <= max(ref.h, tb.h) * 0.6f
+            }
+            if (line != null) line += tb else lines += mutableListOf(tb)
+        }
         val out = mutableListOf<PlanOcr.TextBox>()
-        for (tb in sorted) {
-            val prev = out.lastOrNull()
-            if (prev != null &&
-                abs(prev.cy - tb.cy) <= max(prev.h, tb.h) * 0.6f &&
-                (tb.x0 - prev.x1) in -max(prev.h, tb.h) * 0.5f..max(prev.h, tb.h) * 2.5f
-            ) {
-                out[out.lastIndex] = PlanOcr.TextBox(
-                    text = "${prev.text} ${tb.text}",
-                    x0 = min(prev.x0, tb.x0), y0 = min(prev.y0, tb.y0),
-                    x1 = max(prev.x1, tb.x1), y1 = max(prev.y1, tb.y1),
-                )
-            } else {
-                out += tb
+        for (line in lines) {
+            for (tb in line.sortedBy { it.x0 }) {
+                val prev = out.lastOrNull()
+                if (prev != null &&
+                    abs(prev.cy - tb.cy) <= max(prev.h, tb.h) * 0.6f &&
+                    (tb.x0 - prev.x1) in -max(prev.h, tb.h) * 0.5f..max(prev.h, tb.h) * 2.5f
+                ) {
+                    out[out.lastIndex] = PlanOcr.TextBox(
+                        text = "${prev.text} ${tb.text}",
+                        x0 = min(prev.x0, tb.x0), y0 = min(prev.y0, tb.y0),
+                        x1 = max(prev.x1, tb.x1), y1 = max(prev.y1, tb.y1),
+                    )
+                } else {
+                    out += tb
+                }
             }
         }
         return out

@@ -198,13 +198,13 @@ class PlanVisionTest {
             PlanOcr.TextBox("MASTER BEDROOM", 180f, 210f, 320f, 235f),
             PlanOcr.TextBox("12'0\" X 10'0\"", 195f, 240f, 305f, 265f),
         )
-        val rooms = OfflineFloorPlan.parse(plan(), w.toFloat(), h.toFloat(), texts)
+        val rooms = OfflineFloorPlan.parse(plan(arc = true), w.toFloat(), h.toFloat(), texts)
         assertEquals(1, rooms.size)
         val r = rooms.single()
         assertEquals("Master Bedroom", r.name)
         assertEquals(12 * 304.8f, r.widthMm, 1f)
         assertEquals(10 * 304.8f, r.depthMm, 1f)
-        assertTrue(r.openings.any { it.type == "door" && it.side == "right" })
+        assertTrue("box=${r.box} openings=${r.openings}", r.openings.any { it.type == "door" && it.side == "right" })
     }
 
     @Test fun batchedReadsAreMatchedByImageNumber() {

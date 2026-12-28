@@ -201,26 +201,46 @@ class WalkthroughTest {
         pause(1500)
     }
 
+    private fun dismissSystemDialogs() {
+        for (label in listOf("Close app", "Wait", "While using the app", "Allow")) {
+            val o = device.findObject(androidx.test.uiautomator.UiSelector().text(label))
+            if (o.exists()) {
+                o.click()
+                pause(500)
+            }
+        }
+    }
+
     private fun waitForText(text: String, timeoutMs: Long = 15_000) {
-        rule.waitUntil(timeoutMs) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        dismissSystemDialogs()
+        runCatching {
+            rule.waitUntil(timeoutMs) {
+                rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }.onFailure { throw AssertionError("not on screen: $text", it) }
     }
 
     private fun tap(text: String) {
         waitForText(text)
-        rule.onNodeWithText(text).performClick()
+        rule.onAllNodesWithText(text, useUnmergedTree = true)[0].performClick()
         settle()
     }
 
     private fun tapDesc(description: String) {
-        rule.waitUntil(15_000) { rule.onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithContentDescription(description).performClick()
+        dismissSystemDialogs()
+        runCatching {
+            rule.waitUntil(15_000) {
+                rule.onAllNodesWithContentDescription(description, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }.onFailure { throw AssertionError("not on screen: $description", it) }
+        rule.onAllNodesWithContentDescription(description, useUnmergedTree = true)[0].performClick()
         settle()
     }
 
     private fun tapScroll(text: String) {
         waitForText(text)
-        runCatching { rule.onNodeWithText(text).performScrollTo() }
-        rule.onNodeWithText(text).performClick()
+        runCatching { rule.onAllNodesWithText(text, useUnmergedTree = true)[0].performScrollTo() }
+        rule.onAllNodesWithText(text, useUnmergedTree = true)[0].performClick()
         settle()
     }
 

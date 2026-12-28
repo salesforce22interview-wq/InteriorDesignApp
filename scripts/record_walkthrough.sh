@@ -16,6 +16,8 @@ until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep
 adb shell input keyevent 82 || true          # wake and unlock
 adb shell svc power stayon true || true      # keep the screen on while recording
 adb shell settings put system screen_off_timeout 1800000 || true
+adb shell settings put secure anr_show_background 0 || true
+adb shell settings put global hide_error_dialogs 1 || true
 
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

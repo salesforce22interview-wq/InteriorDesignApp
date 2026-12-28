@@ -142,7 +142,16 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(branding.title.ifBlank { "Projects" }) },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Image(
+                            painter = painterResource(R.drawable.inteqo_logo),
+                            contentDescription = "Inteqo",
+                            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
+                        )
+                        Text(branding.title.ifBlank { "Inteqo" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 actions = {
                     if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
                     else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }

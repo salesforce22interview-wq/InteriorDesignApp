@@ -127,6 +127,12 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
     }
 
     val words = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+    val nameErr = if (name.isEmpty()) null else com.vk.interiornotes.util.Validators.requiredName(name, "Project name")
+    val ownerErr = com.vk.interiornotes.util.Validators.optionalName(owner, "Owner name")
+    val phoneErr = com.vk.interiornotes.util.Validators.phone(phone)
+    val emailErr = com.vk.interiornotes.util.Validators.email(email)
+    val canSave = com.vk.interiornotes.util.Validators.requiredName(name, "Project name") == null &&
+        ownerErr == null && phoneErr == null && emailErr == null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial.id == 0L) "New project" else "Edit project") },
@@ -134,6 +140,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Project name *") },
                     placeholder = { Text("Ram Sir's Flat – Sayuk") }, singleLine = true, keyboardOptions = words,
+                    isError = nameErr != null, supportingText = nameErr?.let { e -> { Text(e) } },
                     modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(measuredBy, { measuredBy = it }, label = { Text("Measurements taken by") },
                     placeholder = { Text("Your name") }, singleLine = true, keyboardOptions = words,
@@ -141,10 +148,12 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
 
                 Text("Flat owner", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
                 OutlinedTextField(owner, { owner = it }, label = { Text("Owner name") }, singleLine = true,
+                    isError = ownerErr != null, supportingText = ownerErr?.let { e -> { Text(e) } },
                     keyboardOptions = words, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(phone, { phone = it }, label = { Text("Contact number") }, singleLine = true,
+                    isError = phoneErr != null, supportingText = phoneErr?.let { e -> { Text(e) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                EmailField(email, { email = it }, label = "Email (optional)", modifier = Modifier.fillMaxWidth())
+                EmailField(email, { email = it }, label = "Email (optional)", errorText = emailErr, modifier = Modifier.fillMaxWidth())
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -212,7 +221,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            TextButton(enabled = canSave, onClick = {
                 if (measuredBy.isNotBlank()) container.prefs.lastMeasuredBy = measuredBy.trim()
                 onSave(
                     initial.copy(

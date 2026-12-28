@@ -377,8 +377,28 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                 Box {
                     AssistChip(onClick = { addMenu = true }, label = { Text("Add") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) })
                     DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                        FurnitureKind.entries.forEach { k ->
+                        val recommended = com.vk.interiornotes.design.kindsForRoom(vm.area?.name)
+                        val others = FurnitureKind.entries.filterNot { it in recommended }
+                        if (others.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("For ${vm.area?.name ?: "this room"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) },
+                                onClick = {},
+                                enabled = false,
+                            )
+                        }
+                        recommended.forEach { k ->
                             DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.add(k) })
+                        }
+                        if (others.isNotEmpty()) {
+                            androidx.compose.material3.HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Other items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                onClick = {},
+                                enabled = false,
+                            )
+                            others.forEach { k ->
+                                DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.add(k) })
+                            }
                         }
                     }
                 }

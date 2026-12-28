@@ -274,6 +274,20 @@ class DesignRenderer(private val density: Float) {
                 add(Part(local(0f, 0f, max(100f, i.height - slabH), i.length, i.depth + 20f, slabH), Color.parseColor("#3E4348"), i))
             }
             FurnitureKind.WALL_PANEL -> listOf(Part(d.box(i), color, i, Detail.FLUTED))
+            FurnitureKind.POOJA_THALI -> buildList {
+                // Wooden diya / thali shelf + brass thali plate on top
+                val shelfH = min(40f, i.height * 0.4f)
+                add(Part(local(0f, 0f, i.elevation, i.length, i.depth, shelfH), color, i))
+                val plateW = min(260f, i.length * 0.65f)
+                val plateD = min(200f, i.depth * 0.75f)
+                add(Part(local((i.length - plateW) / 2, (i.depth - plateD) / 2, i.elevation + shelfH, plateW, plateD, 25f), Color.parseColor("#D4AF37"), i))
+            }
+            FurnitureKind.POOJA_BELL -> buildList {
+                // Top wooden arch bar + brass hanging bell
+                add(Part(local(0f, 0f, i.elevation + i.height - 45f, i.length, i.depth, 45f), color, i))
+                val bellW = min(110f, i.length * 0.45f)
+                add(Part(local((i.length - bellW) / 2, (i.depth - bellW) / 2, i.elevation + 40f, bellW, bellW, max(80f, i.height - 100f)), Color.parseColor("#D4AF37"), i))
+            }
             FurnitureKind.BED -> buildList {
                 val head = 80f
                 add(Part(local(0f, 0f, 0f, i.length, head, min(1050f, d.height)), color, i))

@@ -30,6 +30,8 @@ enum class FurnitureKind(
     BOOKSHELF("Bookshelf", 900f, 350f, 1800f, Finish.OAK, "Bookshelf"),
     KITCHEN_COUNTER("Kitchen counter", 2100f, 600f, 850f, Finish.WHITE, "Kitchen Counter"),
     WALL_PANEL("Wall panel", 1500f, 40f, 2400f, Finish.TEAK, "Wall Panelling"),
+    POOJA_THALI("Pooja thali / diya shelf", 450f, 250f, 120f, Finish.TEAK, "Pooja Unit"),
+    POOJA_BELL("Mandir bell / arch", 300f, 150f, 350f, Finish.TEAK, "Pooja Unit"),
 }
 
 @Serializable
@@ -179,6 +181,8 @@ fun parseKind(s: String?): FurnitureKind? {
         k.contains("crockery") || k.contains("showcase") || k.contains("display unit") -> FurnitureKind.CROCKERY
         k.contains("sofa") || k.contains("couch") || k.contains("settee") -> FurnitureKind.SOFA
         k.contains("shoe") -> FurnitureKind.SHOE_RACK
+        k.contains("thali") || k.contains("diya") || k.contains("aarti") -> FurnitureKind.POOJA_THALI
+        k.contains("bell") || k.contains("ghanti") -> FurnitureKind.POOJA_BELL
         k.contains("pooja") || k.contains("puja") || k.contains("mandir") || k.contains("temple") -> FurnitureKind.POOJA_UNIT
         k.contains("book") || k.contains("shelf") || k.contains("shelves") -> FurnitureKind.BOOKSHELF
         k.contains("kitchen") || k.contains("counter") -> FurnitureKind.KITCHEN_COUNTER
@@ -234,6 +238,28 @@ fun bedSize(s: String?): Pair<Float, Float>? = when (s?.lowercase()?.trim()) {
     "queen" -> 1525f to 2030f
     "king" -> 1830f to 2030f
     else -> null
+}
+
+/** Most relevant furniture items for a room name (e.g. Bedroom, Pooja, Kitchen, Living). */
+fun kindsForRoom(roomName: String?): List<FurnitureKind> {
+    val n = roomName?.lowercase().orEmpty()
+    return when {
+        n.contains("pooja") || n.contains("puja") || n.contains("mandir") || n.contains("temple") ->
+            listOf(FurnitureKind.POOJA_UNIT, FurnitureKind.POOJA_THALI, FurnitureKind.POOJA_BELL, FurnitureKind.WALL_PANEL, FurnitureKind.MIRROR)
+        n.contains("bed") || n.contains("mbr") || n.contains("cbr") || n.contains("gbr") || n.contains("master") || n.contains("kids") || n.contains("guest") ->
+            listOf(FurnitureKind.BED, FurnitureKind.WARDROBE, FurnitureKind.LOFT, FurnitureKind.SIDE_TABLE, FurnitureKind.DRESSER, FurnitureKind.MIRROR, FurnitureKind.STUDY_TABLE, FurnitureKind.TV_UNIT, FurnitureKind.WINDOW_SEATING, FurnitureKind.WALL_PANEL)
+        n.contains("kitchen") || n.contains("utility") ->
+            listOf(FurnitureKind.KITCHEN_COUNTER, FurnitureKind.LOFT, FurnitureKind.CROCKERY, FurnitureKind.WALL_PANEL)
+        n.contains("living") || n.contains("hall") || n.contains("drawing") || n.contains("lounge") ->
+            listOf(FurnitureKind.SOFA, FurnitureKind.TV_UNIT, FurnitureKind.WALL_PANEL, FurnitureKind.CROCKERY, FurnitureKind.SHOE_RACK, FurnitureKind.BOOKSHELF, FurnitureKind.WINDOW_SEATING, FurnitureKind.POOJA_UNIT)
+        n.contains("dining") ->
+            listOf(FurnitureKind.CROCKERY, FurnitureKind.WALL_PANEL, FurnitureKind.MIRROR, FurnitureKind.POOJA_UNIT)
+        n.contains("study") || n.contains("office") ->
+            listOf(FurnitureKind.STUDY_TABLE, FurnitureKind.BOOKSHELF, FurnitureKind.WARDROBE, FurnitureKind.WALL_PANEL)
+        n.contains("foyer") || n.contains("entry") || n.contains("entrance") ->
+            listOf(FurnitureKind.SHOE_RACK, FurnitureKind.MIRROR, FurnitureKind.WALL_PANEL, FurnitureKind.POOJA_UNIT)
+        else -> FurnitureKind.entries
+    }
 }
 
 /** Pre-fills the room from the walls measured in this room's sketches (largest measured shape per sketch). */

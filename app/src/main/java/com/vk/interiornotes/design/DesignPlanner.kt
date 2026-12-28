@@ -67,7 +67,7 @@ object DesignPlanner {
         FurnitureKind.BED, FurnitureKind.SIDE_TABLE, FurnitureKind.SOFA, FurnitureKind.KITCHEN_COUNTER, FurnitureKind.WALL_PANEL ->
             d.items.lastOrNull { it.kind == FurnitureKind.BED }?.wall ?: Wall.BACK
         FurnitureKind.DRESSER, FurnitureKind.STUDY_TABLE, FurnitureKind.MIRROR, FurnitureKind.WINDOW_SEATING,
-        FurnitureKind.POOJA_UNIT, FurnitureKind.BOOKSHELF -> Wall.RIGHT
+        FurnitureKind.POOJA_UNIT, FurnitureKind.POOJA_THALI, FurnitureKind.POOJA_BELL, FurnitureKind.BOOKSHELF -> Wall.RIGHT
         FurnitureKind.CROCKERY -> Wall.LEFT
         FurnitureKind.TV_UNIT, FurnitureKind.SHOE_RACK -> Wall.FRONT
     }
@@ -102,7 +102,12 @@ object DesignPlanner {
         val depth = (c.depthMm ?: if (kind == FurnitureKind.BED) bed?.second ?: kind.depth else kind.depth)
             .coerceIn(25f, otherLen * 0.8f)
 
-        var elevation = if (kind == FurnitureKind.MIRROR) 1050f else 0f
+        var elevation = when (kind) {
+            FurnitureKind.MIRROR -> 1050f
+            FurnitureKind.POOJA_THALI -> 900f
+            FurnitureKind.POOJA_BELL -> 1700f
+            else -> 0f
+        }
         var height: Float
         if (kind == FurnitureKind.LOFT) {
             elevation = ward?.height ?: 2100f

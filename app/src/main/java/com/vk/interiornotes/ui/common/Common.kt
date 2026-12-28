@@ -135,7 +135,13 @@ private val EMAIL_DOMAINS = listOf("@gmail.com", "@hotmail.com", "@outlook.com",
 
 /** Email field with quick selectable domain chips so users only type the name part. */
 @Composable
-fun EmailField(value: String, onValueChange: (String) -> Unit, label: String = "Email", modifier: Modifier = Modifier) {
+fun EmailField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String = "Email",
+    modifier: Modifier = Modifier,
+    errorText: String? = null,
+) {
     Column(modifier) {
         OutlinedTextField(
             value = value,
@@ -143,6 +149,8 @@ fun EmailField(value: String, onValueChange: (String) -> Unit, label: String = "
             label = { Text(label) },
             placeholder = { Text("name@gmail.com") },
             singleLine = true,
+            isError = errorText != null,
+            supportingText = errorText?.let { err -> { Text(err) } },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth(),
         )

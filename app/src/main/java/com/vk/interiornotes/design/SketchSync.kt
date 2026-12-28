@@ -40,7 +40,7 @@ object SketchSync {
         /** Labelled boxes drawn inside the wall. */
         val inner: List<ShapeEl> by lazy {
             drawing.elements.filterIsInstance<ShapeEl>().filter { s ->
-                s.id != host.id && s.closed && s.points.size == 4 && s.label.isNotBlank() &&
+                s.id != host.id && s.closed && s.points.size >= 3 && s.label.isNotBlank() &&
                     Geometry.centroid(s.points).let { c -> c.x in hb[0]..hb[2] && c.y in hb[1]..hb[3] }
             }
         }
@@ -87,27 +87,55 @@ object SketchSync {
 
     private fun isFurnitureOrOpening(label: String) = parseKind(label) != null || parseOpening(label) != null
 
-    fun wallSketch(r: RequirementEntity, wall: Wall): WallSketch? {
+    fun wallSketch(
+        r: RequirementEntity,
+        wall: Wall,
+        fallbackWidthMm: Float = 3600f,
+        fallbackHeightMm: Float = 2900f,
+    ): WallSketch? {
         val d = Drawing.fromJson(r.drawingJson)
-        val host = d.elements.filterIsInstance<ShapeEl>()
-            .filter { it.closed && it.points.size == 4 && !isFurnitureOrOpening(it.label) }
-            .maxByOrNull { abs(Geometry.signedArea(it.points)) } ?: return null
+        val shapes = d.elements.filterIsInstance<ShapeEl>().filter { it.closed && it.points.size >= 3 }
+        if (shapes.isEmpty()) return null
+        val explicitHost = shapes
+            .filter { !isFurnitureOrOpening(it.label) }
+            .maxByOrNull { abs(Geometry.signedArea(it.points)) }
+        val host = explicitHost ?: ShapeEl(
+            id = "__page_host__",
+            points = Geometry.rect(Pt(0f, 0f), Pt(d.width, d.height)),
+            closed = true,
+            label = "Wall",
+        )
         val b = Geometry.bounds(host.points)
         val pxW = b[2] - b[0]
         val pxH = b[3] - b[1]
         if (pxW < 4f || pxH < 4f) return null
         val scale = d.mmPerUnit()?.toFloat()
-        val len = measured(host, true) ?: scale?.times(pxW) ?: return null
-        val h = measured(host, false) ?: scale?.times(pxH) ?: return null
+        val len = measured(host, true) ?: scale?.times(pxW) ?: fallbackWidthMm
+        val h = measured(host, false) ?: scale?.times(pxH) ?: fallbackHeightMm
         return WallSketch(r, wall, d, host, len, h)
     }
 
     /** One sketch per wall: a clean sketch beats a photo trace, then the most recently edited. */
-    fun pickWalls(reqs: List<RequirementEntity>): List<WallSketch> = reqs
-        .filterNot { it.isReference }
-        .mapNotNull { r -> wallFor(r.title)?.let { wallSketch(r, it) } }
-        .groupBy { it.wall }
-        .map { (_, list) -> list.sortedWith(compareBy({ it.requirement.photoPath != null }, { -it.requirement.updatedAt })).first() }
+    fun pickWalls(reqs: List<RequirementEntity>, fallback: RoomDesign = RoomDesign()): List<WallSketch> {
+        val valid = reqs.filterNot { it.isReference }
+        val named = valid.mapNotNull { r ->
+            val w = wallFor(r.title) ?: return@mapNotNull null
+            wallSketch(r, w, fallback.wallLength(w), fallback.height)
+        }.groupBy { it.wall }
+            .mapValues { (_, list) ->
+                list.sortedWith(compareBy({ it.requirement.photoPath != null }, { -it.requirement.updatedAt })).first()
+            }.toMutableMap()
+        // Any remaining non-reference sketch with an unrecognized title maps to the first unused wall.
+        val unused = Wall.entries.filter { it !in named }.toMutableList()
+        for (r in valid) {
+            if (wallFor(r.title) != null || unused.isEmpty()) continue
+            val w = unused.first()
+            val ws = wallSketch(r, w, fallback.wallLength(w), fallback.height) ?: continue
+            named[w] = ws
+            unused.removeAt(0)
+        }
+        return named.values.toList()
+    }
 
     suspend fun wallSketches(repo: Repository, areaId: Long): List<WallSketch> = pickWalls(repo.listRequirements(areaId))
 

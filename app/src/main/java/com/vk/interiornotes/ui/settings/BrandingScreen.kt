@@ -93,7 +93,18 @@ fun BrandingScreen(onBack: () -> Unit) {
         }
     }
 
+    val studioErr = com.vk.interiornotes.util.Validators.optionalName(studio, "Studio name")
+    val designerErr = com.vk.interiornotes.util.Validators.optionalName(designer, "Designer name")
+    val phoneErr = com.vk.interiornotes.util.Validators.phone(phone)
+    val emailErr = com.vk.interiornotes.util.Validators.email(email)
+    val websiteErr = com.vk.interiornotes.util.Validators.website(website)
+    val canSave = studioErr == null && designerErr == null && phoneErr == null && emailErr == null && websiteErr == null
+
     fun save() {
+        if (!canSave) {
+            Toast.makeText(context, studioErr ?: designerErr ?: phoneErr ?: emailErr ?: websiteErr ?: "Fix invalid fields", Toast.LENGTH_SHORT).show()
+            return
+        }
         prefs.branding = Branding(
             studioName = studio.trim(), designerName = designer.trim(), phone = phone.trim(),
             email = email.trim(), address = address.trim(), website = website.trim(),
@@ -145,13 +156,18 @@ fun BrandingScreen(onBack: () -> Unit) {
             }
             val words = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
             OutlinedTextField(studio, { studio = it }, label = { Text("Studio / company name") },
-                placeholder = { Text("Elegant Interiors") }, singleLine = true, keyboardOptions = words, modifier = Modifier.fillMaxWidth())
+                placeholder = { Text("Elegant Interiors") }, singleLine = true, keyboardOptions = words,
+                isError = studioErr != null, supportingText = studioErr?.let { e -> { Text(e) } },
+                modifier = Modifier.fillMaxWidth())
             OutlinedTextField(designer, { designer = it }, label = { Text("Designer name") }, singleLine = true,
+                isError = designerErr != null, supportingText = designerErr?.let { e -> { Text(e) } },
                 keyboardOptions = words, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(phone, { phone = it }, label = { Text("Phone") }, singleLine = true,
+                isError = phoneErr != null, supportingText = phoneErr?.let { e -> { Text(e) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-            EmailField(email, { email = it }, modifier = Modifier.fillMaxWidth())
+            EmailField(email, { email = it }, errorText = emailErr, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(website, { website = it }, label = { Text("Website / Instagram (optional)") }, singleLine = true,
+                isError = websiteErr != null, supportingText = websiteErr?.let { e -> { Text(e) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(address, { address = it }, label = { Text("Office address") }, minLines = 2,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth())

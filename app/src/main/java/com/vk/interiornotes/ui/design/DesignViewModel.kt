@@ -77,7 +77,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
     private suspend fun syncFromSketches(reqs: List<RequirementEntity>) = syncLock.withLock {
         if (dragStart != null) return@withLock
         val current = design ?: return@withLock
-        val walls = withContext(Dispatchers.Default) { SketchSync.pickWalls(reqs) }
+        val walls = withContext(Dispatchers.Default) { SketchSync.pickWalls(reqs, current) }
         linkedWalls = walls.map { it.wall }.sortedBy { it.ordinal }
         val next = withContext(Dispatchers.Default) { SketchSync.derive(walls, current) }
         if (next != current) {

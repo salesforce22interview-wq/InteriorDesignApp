@@ -1,31 +1,47 @@
 package com.vk.interiornotes
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -42,6 +58,7 @@ import com.vk.interiornotes.ui.projects.ProjectDialog
 import com.vk.interiornotes.ui.projects.ProjectsScreen
 import com.vk.interiornotes.ui.settings.BrandingScreen
 import com.vk.interiornotes.ui.theme.AppTheme
+import com.vk.interiornotes.util.DeviceGate
 import com.vk.interiornotes.util.SharedPlace
 import kotlinx.coroutines.launch
 
@@ -50,7 +67,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleShare(intent)
-        setContent { AppTheme { AppNav() } }
+        setContent { AppTheme { DeviceGateHost { AppNav() } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,6 +84,61 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun appContainer(): AppContainer = (LocalContext.current.applicationContext as InteriorApp).container
+
+@Composable
+private fun DeviceGateHost(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf(DeviceGate.Status.CHECKING) }
+    val deviceId = remember { DeviceGate.deviceId(context) }
+
+    LaunchedEffect(Unit) { status = DeviceGate.check(context) }
+
+    if (status == DeviceGate.Status.ALLOWED) {
+        content()
+        return
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+            if (status == DeviceGate.Status.CHECKING) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("Verifying device access…", style = MaterialTheme.typography.bodyMedium)
+                }
+            } else {
+                val (title, message) = when (status) {
+                    DeviceGate.Status.SUSPENDED -> "Device suspended" to
+                        "Access for this device has been suspended by the app admin."
+                    DeviceGate.Status.OFFLINE_EXPIRED -> "Internet required" to
+                        "Connect to the internet to verify this device's access."
+                    else -> "Approval required" to
+                        "This device is not authorized yet. Share your Device ID below with the admin to approve it."
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(message, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(deviceId, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(DeviceGate.deviceLabel(), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Device ID", deviceId))
+                            Toast.makeText(context, "Copied $deviceId", Toast.LENGTH_SHORT).show()
+                        }) { Text("Copy ID") }
+                        Button(onClick = {
+                            status = DeviceGate.Status.CHECKING
+                            scope.launch { status = DeviceGate.check(context) }
+                        }) { Text("Retry") }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun AppNav() {

@@ -11,7 +11,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.printToString
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -173,10 +176,23 @@ class WalkthroughTest {
         runCatching {
             File(context.filesDir, "$name.xml").outputStream().use { device.dumpWindowHierarchy(it) }
             device.takeScreenshot(File(context.filesDir, "$name.png"))
-            File(context.filesDir, "$name.semantics.txt").writeText(
-                onRoot(useUnmergedTree = true).printToString(),
-            )
+            File(context.filesDir, "$name.semantics.txt").writeText(semanticsTree(onRoot(useUnmergedTree = true).fetchSemanticsNode()))
         }.onFailure { Log.e(TAG, "could not dump $name: ${it.message}") }
+    }
+
+    /** Plain-text view of Compose's semantics tree: one line per node with its text, description and click support. */
+    private fun semanticsTree(root: SemanticsNode): String {
+        val out = StringBuilder()
+        fun walk(node: SemanticsNode, depth: Int) {
+            val texts = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("|") { it.text }
+            val descriptions = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("|")
+            val clickable = node.config.contains(SemanticsActions.OnClick)
+            out.append("  ".repeat(depth)).append("text=").append(texts)
+                .append(" desc=").append(descriptions).append(" click=").append(clickable).append('\n')
+            node.children.forEach { walk(it, depth + 1) }
+        }
+        walk(root, 0)
+        return out.toString()
     }
 
     private fun step(caption: String) {

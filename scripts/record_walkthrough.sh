@@ -55,7 +55,7 @@ adb shell rm -f /sdcard/seg*.mp4 || true
 # Caption timeline and diagnostics (screenshots + UI trees) written by the test inside the app's
 # private storage. Debug builds allow reading it with run-as.
 adb shell run-as "$PKG" cat files/walkthrough_timeline.tsv > "$OUT/timeline.tsv" || true
-for f in $(adb shell run-as "$PKG" ls files 2>/dev/null | tr -d '\r' | grep -E '^(start|fail_).*\.(png|xml)$' || true); do
+for f in $(adb shell run-as "$PKG" ls files 2>/dev/null | tr -d '\r' | grep -E '^(start|fail_).*\.(png|xml|txt)$' || true); do
   adb shell run-as "$PKG" cat "files/$f" > "$OUT/$f" || true
 done
 

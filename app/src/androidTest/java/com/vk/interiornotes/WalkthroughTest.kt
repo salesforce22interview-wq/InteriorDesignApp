@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.printToString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -171,6 +172,9 @@ class WalkthroughTest {
         runCatching {
             File(context.filesDir, "$name.xml").outputStream().use { device.dumpWindowHierarchy(it) }
             device.takeScreenshot(File(context.filesDir, "$name.png"))
+            File(context.filesDir, "$name.semantics.txt").writeText(
+                rule.onRoot(useUnmergedTree = true).printToString(),
+            )
         }.onFailure { Log.e(TAG, "could not dump $name: ${it.message}") }
     }
 

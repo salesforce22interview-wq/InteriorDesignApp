@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interior Site Notes — User Manual</title>
+<style>
+  :root {
+    --bg: #f8fafc; --panel: #ffffff; --ink: #0f172a; --muted: #475569;
+    --brand: #ea580c; --brand-soft: #fff7ed; --line: #e2e8f0; --ok: #16a34a;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.65; display: flex; min-height: 100vh; }
+
+  /* Sidebar */
+  aside { width: 280px; flex: none; background: var(--panel); border-right: 1px solid var(--line);
+    padding: 20px 16px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .logo { font-weight: 800; font-size: 18px; color: var(--brand); margin: 0 0 4px; }
+  .sub { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+  .search { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+    font-size: 14px; margin-bottom: 14px; }
+  nav a { display: block; padding: 7px 10px; border-radius: 8px; color: var(--muted);
+    text-decoration: none; font-size: 14px; margin-bottom: 2px; }
+  nav a:hover, nav a.active { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .print-btn { width: 100%; margin-top: 14px; padding: 9px 12px; background: var(--brand); color: #fff;
+    border: 0; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  .print-btn:hover { opacity: .92; }
+
+  /* Main content */
+  main { flex: 1; max-width: 960px; margin: 0 auto; padding: 32px 36px 80px; }
+  .hero { background: linear-gradient(135deg, #fff7ed 0%, #ffffff 100%); border: 1px solid #fed7aa;
+    border-radius: 16px; padding: 28px 30px; margin-bottom: 32px; }
+  .hero h1 { margin: 0 0 8px; font-size: clamp(26px, 3.2vw, 38px); line-height: 1.15; }
+  .hero p { margin: 0; color: var(--muted); font-size: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 26px 28px; margin-bottom: 24px; }
+  h2 { margin: 0 0 12px; font-size: 24px; border-bottom: 2px solid var(--brand-soft); padding-bottom: 8px; }
+  h2 .num { color: var(--brand); margin-right: 6px; }
+  h3 { margin: 18px 0 6px; font-size: 17px; color: var(--ink); }
+  p { margin: 8px 0; color: var(--muted); }
+  ol, ul { margin: 8px 0 12px; padding-left: 22px; color: var(--muted); }
+  li { margin: 5px 0; }
+  b, strong { color: var(--ink); }
+  .split { display: flex; gap: 26px; align-items: flex-start; margin-top: 12px; }
+  .split .text { flex: 1; min-width: 0; }
+  .shot { width: 230px; flex: none; text-align: center; }
+  .shot img { width: 100%; border-radius: 18px; border: 4px solid #0f172a; box-shadow: 0 12px 28px rgba(15,23,42,.15); display: block; }
+  .shot figcaption { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .tip { background: #f0fdf4; border-left: 4px solid var(--ok); padding: 12px 14px; border-radius: 8px; margin: 12px 0; font-size: 14px; color: #166534; }
+  .note { background: var(--brand-soft); border-left: 4px solid var(--brand); padding: 12px 14px; border-radius: 8px; margin: 12px 0; font-size: 14px; color: #9a3412; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; }
+  th { background: #f8fafc; color: var(--ink); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .b-draft { background: #e2e8f0; color: #334155; }
+  .b-prog { background: #fef3c7; color: #92400e; }
+  .b-done { background: #dcfce7; color: #166534; }
+
+  @media (max-width: 860px) {
+    body { flex-direction: column; }
+    aside { width: 100%; height: auto; position: static; border-right: 0; border-bottom: 1px solid var(--line); }
+    main { padding: 20px 16px 60px; }
+    .split { flex-direction: column; }
+    .shot { width: min(260px, 75vw); margin: 0 auto; }
+  }
+  @media print {
+    aside { display: none; }
+    body { background: #fff; }
+    main { max-width: 100%; padding: 0; }
+    section { break-inside: avoid; border: 1px solid #cbd5e1; }
+  }
+</style>
+</head>
+<body>
+
+<aside>
+  <div class="logo">Interior Site Notes</div>
+  <p class="sub">Complete User Manual</p>
+  <input class="search" id="search" type="search" placeholder="Search features…">
+  <nav id="toc">
+    <a href="#start">1. Getting Started</a>
+    <a href="#branding">2. Business Profile &amp; AI Setup</a>
+    <a href="#projects">3. Projects &amp; Clients</a>
+    <a href="#rooms">4. Rooms &amp; Wall Capture</a>
+    <a href="#sketch">5. Sketch Editor &amp; Measurements</a>
+    <a href="#ai">6. AI Features</a>
+    <a href="#design3d">7. 3D Room Designer</a>
+    <a href="#estimate">8. Estimate &amp; Rate Card</a>
+    <a href="#quotation">9. Quotation, Sign-Off &amp; Handover</a>
+    <a href="#export">10. Exports, Sharing &amp; Backup</a>
+    <a href="#tips">11. Troubleshooting &amp; Tips</a>
+  </nav>
+  <button class="print-btn" onclick="window.print()">🖨️ Print / Save as PDF</button>
+</aside>
+
+<main>
+  <div class="hero">
+    <h1>Interior Site Notes — User Manual</h1>
+    <p>A step-by-step guide to every feature in the app: from your first site visit and wall measurements to 3D room design, estimates, branded quotations, client sign-off and backup.</p>
+  </div>
+
+  <!-- 1. Getting Started -->
+  <section id="start">
+    <h2><span class="num">1.</span>Getting Started</h2>
+    <p><b>Interior Site Notes</b> is an Android app built for interior designers and site engineers. It works <b>100% offline</b> on site—even in basements or new towers with no mobile signal.</p>
+    <ol>
+      <li><b>Download &amp; Install:</b> Open the latest release link on your Android phone and tap <b>InteriorSiteNotes-debug.apk</b> to install directly (no ZIP extraction needed).</li>
+      <li><b>Permissions:</b> When prompted, allow <b>Camera</b> (for wall photos), <b>Microphone</b> (for voice notes and voice 3D design), and <b>Location</b> (for one-tap GPS site capture).</li>
+      <li><b>No login required:</b> All your projects, photos and drawings stay safely on your phone.</li>
+    </ol>
+  </section>
+
+  <!-- 2. Business Profile & AI Setup -->
+  <section id="branding">
+    <h2><span class="num">2.</span>Business Profile &amp; AI Setup</h2>
+    <p>Set up your business details once so every PDF report, quotation and shared image carries your brand.</p>
+    <ol>
+      <li>On the home screen, tap the <b>Storefront icon (My business)</b> in the top-right corner, or tap <b>Set up</b> on the orange banner.</li>
+      <li>Enter your <b>Business name</b>, <b>Phone number</b>, <b>Email</b> and <b>Address</b>.</li>
+      <li>Tap <b>Logo</b> to upload any image from your phone. Once saved, your logo replaces the default storefront icon on the home screen and appears on every PDF and image.</li>
+      <li><b>AI Design Assistant (Optional):</b> Scroll to the AI section, paste your Gemini API key, and tap <b>Test AI connection</b> to verify it works before heading to a site.</li>
+      <li>Tap <b>Save</b> in the top-right corner.</li>
+    </ol>
+    <div class="tip"><b>Tip:</b> Even without an AI key, the 3D designer still works offline for common furniture commands.</div>
+  </section>
+
+  <!-- 3. Projects & Clients -->
+  <section id="projects">
+    <h2><span class="num">3.</span>Projects &amp; Clients</h2>
+    <div class="split">
+      <div class="text">
+        <p>Create one project for each client site to keep all rooms, walls, 3D designs and quotations organized.</p>
+        <h3>Creating a new project</h3>
+        <ol>
+          <li>Tap <b>+ New project</b> at the bottom-right of the home screen.</li>
+          <li>Fill in <b>Project name</b> (required), <b>Measurements taken by</b> (your name), <b>Owner name</b> and <b>Contact number</b>.</li>
+          <li><b>Site Location:</b> Tap <b>Use current GPS</b> to capture coordinates automatically, paste a <b>Google Maps link</b>, or share a location directly from Google Maps into Interior Site Notes.</li>
+          <li>Add <b>Notes</b> for budget, style or timeline, then tap <b>Save</b>.</li>
+        </ol>
+        <h3>Project status badges</h3>
+        <p>Track progress at a glance on both the project list and project page:</p>
+        <p><span class="badge b-draft">Draft</span> &nbsp; <span class="badge b-prog">In progress</span> &nbsp; <span class="badge b-done">Completed</span></p>
+      </div>
+      <figure class="shot">
+        <img src="../presentation/assets/projects.png" alt="Projects home screen">
+        <figcaption>Home screen: Projects, Branding &amp; Backup</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 4. Rooms & Wall Capture -->
+  <section id="rooms">
+    <h2><span class="num">4.</span>Rooms &amp; Wall Capture</h2>
+    <div class="split">
+      <div class="text">
+        <p>Open any project to see its rooms and project tools.</p>
+        <h3>Adding rooms</h3>
+        <ol>
+          <li>Tap <b>+ Add room</b> at the bottom-right.</li>
+          <li>Select one or more quick presets: <b>Master Bedroom (MBR)</b>, <b>Children Bedroom (CBR)</b>, <b>Guest Bedroom (GBR)</b>, <b>Kitchen</b>, <b>Living Room</b>—or type any custom name (e.g. <i>Parents Bedroom</i>, <i>Pooja Room</i>).</li>
+          <li>Tap <b>Add</b>.</li>
+        </ol>
+        <h3>Inside a room</h3>
+        <ul>
+          <li><b>Client requirements:</b> Tap this card to note what the client wants (wardrobe, loft, TV unit, material, budget) and tap <b>Reference</b> to attach inspiration photos.</li>
+          <li><b>3D design card:</b> Shows how many items are placed. Tap to open the 3D designer or tap the mic icon to speak changes.</li>
+          <li><b>Capture a wall:</b> Use the three buttons at the bottom:
+            <ul>
+              <li><b>Photo:</b> Take a live photo of the wall and mark measurements on it.</li>
+              <li><b>Gallery:</b> Pick an existing wall photo (any image format supported).</li>
+              <li><b>Sketch:</b> Start a clean blank drawing.</li>
+            </ul>
+          </li>
+        </ul>
+      </div>
+      <figure class="shot">
+        <img src="../presentation/assets/room.png" alt="Room screen">
+        <figcaption>Room screen: Requirements, 3D Design &amp; Wall Capture</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 5. Sketch Editor & Measurements -->
+  <section id="sketch">
+    <h2><span class="num">5.</span>Sketch Editor &amp; Smart Measurements</h2>
+    <div class="split">
+      <div class="text">
+        <p>The Sketch Editor lets you draw walls to scale, mark openings and electrical points, and enter exact sizes.</p>
+        <h3>Drawing tools (bottom bar)</h3>
+        <ul>
+          <li><b>Select:</b> Tap any line (or its orange <b>+</b>) to enter its length. Drag round corner handles or drag whole elements to reposition them.</li>
+          <li><b>Draw:</b> Sketch roughly with one finger—<b>Auto-straighten</b> turns rough lines into crisp horizontal/vertical edges.</li>
+          <li><b>Corners:</b> Tap each corner of the wall, then tap <b>Close shape</b> (or the green first point) to finish.</li>
+          <li><b>Box:</b> Draw windows, doors, niches or cabinets inside a wall.</li>
+          <li><b>Markers:</b> Place switches, sockets, AC points, or plumbing markers with custom notes.</li>
+        </ul>
+        <h3>Smart measurement features</h3>
+        <ul>
+          <li><b>Units:</b> Choose <b>mm</b>, <b>cm</b>, <b>m</b>, <b>in</b>, <b>ft</b>, or <b>ft + in</b> with fractions (½, ¼, ⅛).</li>
+          <li><b>Auto 4-border gaps:</b> When you draw a box inside a wall, the app automatically calculates the 4 distances to the outer borders—and updates them live whenever you move or resize the inner box.</li>
+          <li><b>Auto-snap &amp; clamping:</b> New lines snap cleanly to nearby borders instead of crossing them, and dragged elements stay inside the drawing area.</li>
+          <li><b>No overlapping labels:</b> Measurement values automatically arrange themselves so every number stays readable.</li>
+          <li><b>Voice memos &amp; notes:</b> Tap the <b>Mic icon</b> in the top bar to record offline voice notes for that wall, or tap <b>Tap to add notes</b> under the title.</li>
+        </ul>
+      </div>
+      <figure class="shot">
+        <img src="../presentation/assets/sketch.png" alt="Sketch editor">
+        <figcaption>Sketch Editor: Corners, orange + size prompts &amp; tools</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 6. AI Features -->
+  <section id="ai">
+    <h2><span class="num">6.</span>AI Features</h2>
+    <p>When your Gemini API key is configured in <b>My business</b>, four AI tools save hours on site:</p>
+    <table>
+      <tr><th>Feature</th><th>Where to find it</th><th>How to use it</th></tr>
+      <tr><td><b>Photo to Sketch</b></td><td>Inside Sketch Editor (on a wall photo)</td><td>Tap <b>Auto-sketch</b>. AI detects wall corners, top beams, windows and doors, corrects perspective, and creates a clean 2D sketch.</td></tr>
+      <tr><td><b>Floor Plan Import</b></td><td>Project screen → <b>Floor plan</b> card</td><td>Upload or photograph the flat's floor plan. Review the detected rooms and sizes, then tap <b>Create rooms</b> to add them all at once.</td></tr>
+      <tr><td><b>Voice / Chat 3D Design</b></td><td>Room → <b>3D design</b></td><td>Speak or type plain commands like <i>"wardrobe with center bed and full wall loft"</i> or <i>"make the wardrobe walnut"</i>.</td></tr>
+      <tr><td><b>Reference Photo to 3D</b></td><td>3D design chat → <b>Image +</b> icon</td><td>Attach a client's inspiration photo (e.g. a mirror or TV unit) and optionally say where to place it—AI adds a matching item to the 3D room.</td></tr>
+    </table>
+  </section>
+
+  <!-- 7. 3D Room Designer -->
+  <section id="design3d">
+    <h2><span class="num">7.</span>3D Room Designer</h2>
+    <div class="split">
+      <div class="text">
+        <p>Show clients their room in 3D to scale right during the site visit.</p>
+        <h3>How to design a room</h3>
+        <ol>
+          <li>Open a room and tap <b>3D design</b>. The room size is pulled from your measurements (tap the ruler icon in the top bar to adjust width, depth or height manually).</li>
+          <li>Type or speak what you want in the bottom bar (e.g. <i>"wardrobe on left wall 7 ft, queen bed on back wall"</i>) and tap <b>Send</b>, or tap <b>+ Add</b> to pick from the catalogue.</li>
+          <li><b>One-tap views:</b> Use <b>Straight view</b> (front-on like a photo), <b>Left wall</b>, <b>Right wall</b>, <b>Entrance wall</b>, or <b>3D corner</b>—or drag anywhere to rotate freely.</li>
+          <li><b>Drag &amp; resize in Top view:</b> Tap <b>Top view</b> to switch to a 2D floor plan. Drag any furniture item to move it along or across walls, and drag its handles to resize length and depth.</li>
+          <li><b>Edit an item:</b> Tap any item chip (e.g. <i>Wardrobe</i>, <i>Bed</i>) to change its exact size, choose from <b>10 finishes</b> (Oak, Walnut, Teak, White, Grey, Beige, Black, Blue, Sage, Blush), or pick a <b>Mirror shape</b> (Rectangle, Round, Arch, Oval).</li>
+          <li>Tap the <b>Share icon</b> in the top-right to send the 3D view as a JPEG image.</li>
+        </ol>
+        <p><b>16 supported furniture types:</b> Wardrobe, Loft, Bed, Side table, Dresser, Study table, TV unit, Mirror, Window seating, Crockery unit, Sofa, Shoe rack, Pooja unit, Bookshelf, Kitchen counter, and Wall panel.</p>
+      </div>
+      <figure class="shot">
+        <img src="../presentation/assets/design3d.png" alt="3D Room Designer">
+        <figcaption>3D Room Designer: Views, labels &amp; voice/chat bar</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 8. Estimate & Rate Card -->
+  <section id="estimate">
+    <h2><span class="num">8.</span>Estimate &amp; Rate Card</h2>
+    <p>Turn your measurements and 3D designs into an instant cost estimate without retyping a single number.</p>
+    <ol>
+      <li>On the Project screen, tap the <b>Estimate</b> card.</li>
+      <li>Tap <b>Edit rates</b> to set your standard rates (per sq ft, running ft, or unit) for wardrobes, lofts, TV units, beds, etc. Tap <b>Save</b>—the popup closes cleanly and your rates are saved for all future projects.</li>
+      <li>The app automatically pulls areas from your wall sketches and 3D furniture, skipping duplicates if an item is already sketched.</li>
+      <li>The live project total updates automatically on the Project screen.</li>
+    </ol>
+  </section>
+
+  <!-- 9. Quotation, Sign-Off & Handover -->
+  <section id="quotation">
+    <h2><span class="num">9.</span>Quotation, Client Sign-Off &amp; Handover</h2>
+    <p>All client-facing tools live on the Project screen:</p>
+    <ul>
+      <li><b>Quotation PDF:</b> Generates a branded quotation with your logo, rate card, GST calculation and payment milestones. Tap <b>Send to customer</b> to email or share it (the email field offers quick chips like <i>@gmail.com</i> and <i>@hotmail.com</i>).</li>
+      <li><b>Client sign-off:</b> Let the client enter their name and sign directly on your phone screen with their finger. The signature and date are embedded in the PDF.</li>
+      <li><b>Site checklist:</b> Check off site readiness items (electrical, plumbing, false ceiling, seepage, lift access) and record site issue notes.</li>
+      <li><b>Execution stage:</b> Track the project stage from measurement and design through production, installation and handover.</li>
+      <li><b>WhatsApp summary:</b> One tap copies/shares a clean text summary of rooms, sizes and totals ready for WhatsApp.</li>
+    </ul>
+  </section>
+
+  <!-- 10. Exports, Sharing & Backup -->
+  <section id="export">
+    <h2><span class="num">10.</span>Exports, Sharing &amp; Backup</h2>
+    <h3>Export formats</h3>
+    <ul>
+      <li><b>PDF Report:</b> Complete project or room report with your business header/logo, wall sketches, measurements, notes, 3D design pages, checklist and client signature.</li>
+      <li><b>JPEG:</b> High-resolution image of any wall sketch or 3D view for quick WhatsApp sharing.</li>
+      <li><b>DXF:</b> CAD-ready file that opens directly in AutoCAD for your drafting/factory team.</li>
+      <li><b>SVG:</b> Crisp vector graphic for any design software.</li>
+    </ul>
+    <h3>Backup &amp; Restore (Google Drive / Local)</h3>
+    <ol>
+      <li>On the home screen, tap the <b>Cloud Sync icon (Backup &amp; restore)</b> in the top-right.</li>
+      <li>Tap <b>Create backup</b> to export one ZIP file containing all projects, photos, voice memos and 3D designs. Save it to <b>Google Drive</b> or phone storage.</li>
+      <li>To move to a new phone, tap <b>Restore backup</b> and select your ZIP file.</li>
+    </ol>
+  </section>
+
+  <!-- 11. Troubleshooting & Tips -->
+  <section id="tips">
+    <h2><span class="num">11.</span>Troubleshooting &amp; Quick Tips</h2>
+    <ul>
+      <li><b>AI not responding?</b> Open <b>My business → AI design assistant</b> and tap <b>Test AI connection</b>. It will tell you immediately if the API key is missing, invalid, or if the phone is offline.</li>
+      <li><b>GPS taking time?</b> Step near a window or balcony, or paste the site's Google Maps link instead.</li>
+      <li><b>Auto-gap sizes not updating on an old drawing?</b> Sketches created before the live-gap update need the inner box deleted and redrawn once to link the gaps.</li>
+      <li><b>Working in basements:</b> Everything except AI works completely offline—sketch, measure, record voice memos, design in 3D (offline mode), and generate PDFs with zero signal.</li>
+    </ul>
+  </section>
+</main>
+
+<script>
+// Live search filter across sections
+document.getElementById('search').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('main section').forEach(sec => {
+    sec.style.display = (!q || sec.textContent.toLowerCase().includes(q)) ? '' : 'none';
+  });
+});
+
+// Highlight current section in sidebar
+const links = [...document.querySelectorAll('#toc a')];
+const sections = links.map(a => document.querySelector(a.getAttribute('href')));
+window.addEventListener('scroll', () => {
+  let idx = 0;
+  sections.forEach((s, i) => { if (s && s.getBoundingClientRect().top <= 120) idx = i; });
+  links.forEach((a, i) => a.classList.toggle('active', i === idx));
+}, { passive: true });
+</script>
+</body>
+</html>

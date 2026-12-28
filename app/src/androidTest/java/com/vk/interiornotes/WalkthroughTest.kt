@@ -52,7 +52,7 @@ class WalkthroughTest {
         pause(2500)
         dumpState("start")
 
-        step("Interior Site Notes: every feature, shown on a real phone")
+        step("Inteqo: every feature, shown on a real phone")
 
         // ---------- Setup: one client project with rooms ----------
         section("project") {

@@ -178,7 +178,7 @@ class BackupManager(
             }
         }
 
-        val raw = backupJson ?: error("Not a valid Interior Site Notes backup")
+        val raw = backupJson ?: error("Not a valid Inteqo backup")
         val data = json.decodeFromString<BackupData>(raw)
 
         // Restore branding & rates if present.

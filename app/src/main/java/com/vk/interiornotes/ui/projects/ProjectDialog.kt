@@ -188,7 +188,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     }
                     OutlinedButton(
                         onClick = {
-                            Toast.makeText(context, "Find the flat, tap Share → Interior Site Notes", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Find the flat, tap Share → Inteqo", Toast.LENGTH_LONG).show()
                             MapLinks.openForPicking(context, locationName, point)
                         },
                     ) {
@@ -198,7 +198,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                 }
                 Text(
                     "\"I'm here\" saves your current GPS position. \"Google Maps\" opens Maps: pick the building, tap " +
-                        "Share and choose Interior Site Notes. You can also paste a maps link below.",
+                        "Share and choose Inteqo. You can also paste a maps link below.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

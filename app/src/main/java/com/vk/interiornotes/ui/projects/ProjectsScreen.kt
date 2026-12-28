@@ -250,7 +250,7 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                         onClick = {
                             showBackup = false
                             val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                            createBackup.launch("InteriorSiteNotes_backup_$stamp.zip")
+                            createBackup.launch("Inteqo_backup_$stamp.zip")
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {

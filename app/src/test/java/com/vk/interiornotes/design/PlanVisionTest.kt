@@ -61,6 +61,28 @@ class PlanVisionTest {
         assertEquals(Wall.RIGHT, FloorPlan.openings(r).first { it.kind == OpeningKind.DOOR }.wall)
     }
 
+    @Test fun cornerDoorGoesOnTheWallTheArcSweeps() {
+        fun pt(x: Float, y: Float) = listOf(y / h * 1000, x / w * 1000)
+        val room = FloorPlan.Room(
+            name = "Bedroom", printed = "10'8\" X 10'0\"", box = n(100f, 100f, 420f, 400f),
+            openings = listOf(
+                FloorPlan.PlanOpening(
+                    type = "door", side = "right", box = n(340f, 320f, 420f, 400f),
+                    hinge = pt(419f, 400f), latch = pt(340f, 401f),
+                ),
+                FloorPlan.PlanOpening(type = "door", side = "left", hinge = pt(430f, 450f), latch = pt(350f, 452f)),
+            ),
+        )
+        val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), null, 1000f, 800f).rooms.single()
+        val d = r.openings[0]
+        assertEquals("bottom", d.side)
+        assertEquals(240f * 3251.2f / 320f, d.offsetMm, 30f)
+        assertEquals(79f * 3251.2f / 320f, d.widthMm, 30f)
+        val past = r.openings[1]
+        assertEquals("bottom", past.side)
+        assertEquals(3251.2f, past.offsetMm + past.widthMm, 5f)
+    }
+
     @Test fun printedSizeFollowsTheDrawnShape() {
         val room = FloorPlan.Room(name = "Bedroom", printed = "10'0\" X 13'0\"", box = n(100f, 100f, 420f, 400f))
         val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), null, 1000f, 800f).rooms.single()

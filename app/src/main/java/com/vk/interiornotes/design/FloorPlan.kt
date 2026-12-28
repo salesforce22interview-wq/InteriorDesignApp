@@ -34,6 +34,9 @@ object FloorPlan {
         val offsetMm: Float = 0f,
         val widthMm: Float = 0f,
         @SerialName("box_2d") val box: List<Float> = emptyList(),
+        /** Door hinge and latch points `[y, x]` (0-1000): the gap runs between them along the door's wall. */
+        @SerialName("hinge_2d") val hinge: List<Float> = emptyList(),
+        @SerialName("latch_2d") val latch: List<Float> = emptyList(),
     )
 
     @Serializable
@@ -75,8 +78,12 @@ List every room or space. For each room return:
   - type: "door", "sliding door", "window" or "ventilator"
   - box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 of the gap in the wall line itself (the part of the wall
     the opening replaces), NOT the swing arc
-  - side: the room side whose wall has the gap, as seen on the image: "top", "right", "bottom" or "left". This is
-    the wall the hinge and gap are on, not the direction the arc points
+  - hinge_2d (doors only): [y, x] normalized to 0-1000 of the hinge, where the leaf line meets the wall
+  - latch_2d (doors only): [y, x] normalized to 0-1000 of the other end of the gap, where the swing arc meets the
+    wall again (where the door closes). The gap in the wall runs from hinge_2d to latch_2d.
+  - side: the room side whose wall has the gap, as seen on the image: "top", "right", "bottom" or "left". The arc
+    sweeps across the gap; the open leaf line stands at right angles to that wall. For a door near a corner the
+    open leaf lies alongside the OTHER wall of the corner: that wall is not the side.
   - offsetMm: distance from the room's left corner (for top / bottom sides) or top corner (for left / right
     sides) to the start of the opening, in millimetres, using the room's printed size as the scale
   - widthMm: clear width of the opening in millimetres (typical door 750-1000, window 900-2400, ventilator 450-900)
@@ -157,8 +164,11 @@ Reply only with JSON: {"rooms":[...]}
             val kx = if (r.widthMm > 0f) r.widthMm / (b[2] - b[0]) else scale ?: 0f
             val ky = if (r.depthMm > 0f) r.depthMm / (b[3] - b[1]) else scale ?: 0f
             val openings = r.openings.map { o ->
-                if (o.box.size < 4 || kx <= 0f || ky <= 0f) return@map o
-                val p = PlanVision.place(mask, b, norm(o.box, mw, mh)) ?: return@map o
+                if (kx <= 0f || ky <= 0f) return@map o
+                val byHinge = if (o.hinge.size >= 2 && o.latch.size >= 2) {
+                    PlanVision.placeDoor(b, o.hinge[1] / 1000f * mw, o.hinge[0] / 1000f * mh, o.latch[1] / 1000f * mw, o.latch[0] / 1000f * mh)
+                } else null
+                val p = byHinge ?: (if (o.box.size >= 4) PlanVision.place(mask, b, norm(o.box, mw, mh)) else null) ?: return@map o
                 val k = if (p.side == "top" || p.side == "bottom") kx else ky
                 o.copy(side = p.side, offsetMm = p.start * k, widthMm = p.length * k)
             }
@@ -234,6 +244,16 @@ Reply only with JSON: {"rooms":[...]}
         return if (nums.size >= 4) nums.take(4) else emptyList()
     }
 
+    private fun JsonObject.point(vararg keys: String): List<Float> {
+        val e = keys.firstNotNullOfOrNull { this[it] } ?: return emptyList()
+        val nums = when (e) {
+            is JsonArray -> e.map { (it as? JsonPrimitive)?.content?.toFloatOrNull() ?: return emptyList() }
+            is JsonObject -> listOf(e.num("y"), e.num("x"))
+            else -> emptyList()
+        }
+        return if (nums.size >= 2) nums.take(2) else emptyList()
+    }
+
     private fun room(o: JsonObject) = Room(
         name = o.str("name", "room"),
         widthMm = o.num("widthMm", "width_mm", "width"),
@@ -247,6 +267,8 @@ Reply only with JSON: {"rooms":[...]}
                     type = p.str("type"), side = p.str("side", "wall").lowercase(),
                     offsetMm = p.num("offsetMm", "offset_mm", "offset"), widthMm = p.num("widthMm", "width_mm", "width"),
                     box = p.box("box_2d", "box", "box2d"),
+                    hinge = p.point("hinge_2d", "hinge"),
+                    latch = p.point("latch_2d", "latch"),
                 )
             }
         },

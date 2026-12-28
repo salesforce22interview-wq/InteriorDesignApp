@@ -134,6 +134,30 @@ object PlanVision {
 
     private fun horizontalSide(side: String) = side == "top" || side == "bottom"
 
+    /**
+     * A door from its hinge ([hx], [hy]) and latch ([lx], [ly]) points: the gap runs between them, so its direction
+     * picks the wall even at a corner, where the open leaf lies alongside the other wall. A gap reaching past the
+     * room's corner is kept at that end of the wall.
+     */
+    fun placeDoor(room: FloatArray, hx: Float, hy: Float, lx: Float, ly: Float): Placed? {
+        val (x0, y0, x1, y1) = room
+        val dx = abs(lx - hx)
+        val dy = abs(ly - hy)
+        if (max(dx, dy) < 2f) return null
+        val flat = dx >= dy
+        val mx = (hx + lx) / 2
+        val my = (hy + ly) / 2
+        val side = if (flat) (if (abs(my - y0) <= abs(my - y1)) "top" else "bottom")
+        else (if (abs(mx - x0) <= abs(mx - x1)) "left" else "right")
+        val d = if (flat) min(abs(my - y0), abs(my - y1)) else min(abs(mx - x0), abs(mx - x1))
+        if (d > (if (flat) y1 - y0 else x1 - x0) * 0.35f) return null
+        val lo = if (flat) x0 else y0
+        val hi = if (flat) x1 else y1
+        val len = min(if (flat) dx else dy, hi - lo)
+        val start = (if (flat) min(hx, lx) else min(hy, ly)).coerceIn(lo, hi - len)
+        return Placed(side, start - lo, len)
+    }
+
     /** Is pixel [t] along [side] of [room] covered by the wall (just outside the room's inner face)? */
     private fun wallAt(m: Mask, room: FloatArray, side: String, t: Int): Boolean {
         val (x0, y0, x1, y1) = room
@@ -167,11 +191,11 @@ object PlanVision {
         }.filter { (side, d) -> d <= (if (horizontalSide(side)) y1 - y0 else x1 - x0) * 0.35f }
         if (sides.isEmpty()) return null
 
-        fun span(side: String) = if (horizontalSide(side)) max(o[0], x0) to min(o[2], x1) else max(o[1], y0) to min(o[3], y1)
+        fun raw(side: String) = if (horizontalSide(side)) o[0] to o[2] else o[1] to o[3]
 
         fun cover(side: String): Float {
             if (m == null) return 0f
-            val (s, e) = span(side)
+            val (s, e) = raw(side)
             if (e - s < 2) return 1f
             var c = 0; var n = 0
             for (t in s.toInt()..e.toInt()) { n++; if (wallAt(m, room, side, t)) c++ }
@@ -179,8 +203,13 @@ object PlanVision {
         }
 
         val side = sides.minWithOrNull(compareBy<Pair<String, Float>>({ (cover(it.first) * 4).roundToInt() }, { it.second }))!!.first
-        var (s, e) = span(side)
-        if (e - s < 2) return null
+        val lo0 = if (horizontalSide(side)) x0 else y0
+        val hi0 = if (horizontalSide(side)) x1 else y1
+        val (rs, re) = raw(side)
+        val len0 = min(re - rs, hi0 - lo0)
+        if (len0 < 2) return null
+        var s = rs.coerceIn(lo0, hi0 - len0)
+        var e = s + len0
 
         if (m != null) {
             val lo = (if (horizontalSide(side)) x0 else y0).toInt()

@@ -333,4 +333,45 @@ object PlanVision {
         val origin = if (horizontalSide(side)) x0 else y0
         return Placed(side, s - origin, e - s)
     }
+
+    /** Contiguous gaps in the wall along [side] of [room] with pixel length in [minPx]..[maxPx]. */
+    fun findGaps(m: Mask, room: FloatArray, side: String, minPx: Int, maxPx: Int): List<Placed> {
+        val (x0, y0, x1, y1) = room
+        val lo = (if (horizontalSide(side)) x0 else y0).toInt()
+        val hi = (if (horizontalSide(side)) x1 else y1).toInt()
+        if (hi - lo < minPx) return emptyList()
+        val out = mutableListOf<Placed>()
+        var t = lo
+        while (t < hi) {
+            if (wallAt(m, room, side, t)) { t++; continue }
+            val start = t
+            while (t < hi && !wallAt(m, room, side, t)) t++
+            val len = t - start
+            if (len in minPx..maxPx) out += Placed(side, (start - lo).toFloat(), len.toFloat())
+        }
+        return out
+    }
+
+    /** True when the wall gap [p] contains thin parallel ink lines (the standard floor-plan symbol for a window). */
+    fun hasWindowLines(m: Mask, room: FloatArray, p: Placed): Boolean {
+        val (x0, y0, x1, y1) = room
+        val horiz = horizontalSide(p.side)
+        val lo = ((if (horiz) x0 else y0) + p.start + p.length * 0.15f).toInt()
+        val hi = ((if (horiz) x0 else y0) + p.start + p.length * 0.85f).toInt()
+        if (hi <= lo) return false
+        val band = max(m.minT * 2, 6)
+        val face = when (p.side) { "top" -> y0.toInt(); "bottom" -> y1.toInt(); "left" -> x0.toInt(); else -> x1.toInt() }
+        val step = if (p.side == "top" || p.side == "left") -1 else 1
+        var inkCols = 0
+        for (t in lo..hi) {
+            var hasInk = false
+            for (k in 1..band) {
+                val px = if (horiz) t else face + step * k
+                val py = if (horiz) face + step * k else t
+                if (px in 0 until m.w && py in 0 until m.h && m.ink[py * m.w + px]) { hasInk = true; break }
+            }
+            if (hasInk) inkCols++
+        }
+        return inkCols >= (hi - lo + 1) * 0.6f
+    }
 }

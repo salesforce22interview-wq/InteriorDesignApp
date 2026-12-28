@@ -192,6 +192,20 @@ class PlanVisionTest {
         assertEquals(out, FloorPlan.shareDoors(out, 1000f, 800f))
     }
 
+    @Test fun offlineParserFindsRoomSizeAndDoor() {
+        val texts = listOf(
+            PlanOcr.TextBox("MASTER BEDROOM", 180f, 210f, 320f, 235f),
+            PlanOcr.TextBox("12'0\" X 10'0\"", 195f, 240f, 305f, 265f),
+        )
+        val rooms = OfflineFloorPlan.parse(plan(), w.toFloat(), h.toFloat(), texts)
+        assertEquals(1, rooms.size)
+        val r = rooms.single()
+        assertEquals("Master Bedroom", r.name)
+        assertEquals(12 * 304.8f, r.widthMm, 1f)
+        assertEquals(10 * 304.8f, r.depthMm, 1f)
+        assertTrue(r.openings.any { it.type == "door" && it.side == "right" })
+    }
+
     @Test fun batchedReadsAreMatchedByImageNumber() {
         val reads = FloorPlan.parseRoomReads(
             """{"rooms":[{"image":2,"box_2d":[1,2,3,4],"sides":{"top":{"wall":false}}},

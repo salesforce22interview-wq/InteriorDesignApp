@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.design.FloorPlan
+import com.vk.interiornotes.design.OfflineFloorPlan
 import com.vk.interiornotes.design.PlanImage
+import com.vk.interiornotes.design.PlanOcr
 import com.vk.interiornotes.design.PlanVision
 import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.util.GeminiClient
@@ -86,17 +88,17 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
         throw last ?: IllegalStateException("Gemini did not answer")
     }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) { onClose(); return@rememberLauncherForActivityResult }
-        status = "Preparing the plan…"
+    fun runAiRead(path: String, initialW: Int, initialH: Int) {
+        if (!container.gemini.enabled) {
+            Toast.makeText(context, "Add a Gemini API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
+            return
+        }
+        status = "Reading with AI…"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val imported = container.photos.import(uri, maxSide = 2400) ?: error("Could not read that image")
-                    val path = imported.path
-                    var (w, h) = PlanImage.trimDarkBorders(path) ?: (imported.width to imported.height)
-
-                    say("Finding the rooms…")
+                    var w = initialW; var h = initialH
+                    say("Finding the rooms with AI…")
                     val jpeg = GeminiClient.jpegForUpload(path, maxSide = 2000) ?: error("Could not read that image")
                     var plan = FloorPlan.parse(ask(FloorPlan.PROMPT, listOf(jpeg)))
                     if (plan.rooms.isEmpty()) error("No rooms found on that image. Try a clearer floor plan.")
@@ -132,16 +134,45 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                 }
             }
             result.onSuccess { status = null; read = it }
-                .onFailure { fail("Floor plan: ${it.message}") }
+                .onFailure {
+                    status = null
+                    Toast.makeText(context, "AI read failed: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
+
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) { onClose(); return@rememberLauncherForActivityResult }
+        status = "Reading floor plan offline…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val imported = container.photos.import(uri, maxSide = 2400) ?: error("Could not read that image")
+                    val path = imported.path
+                    val (w, h) = PlanImage.trimDarkBorders(path) ?: (imported.width to imported.height)
+                    val mask = PlanVision.load(path) ?: error("Could not read that image")
+                    val texts = PlanOcr.read(path)
+                    val rooms = OfflineFloorPlan.parse(mask, w.toFloat(), h.toFloat(), texts)
+                    PlanRead(path, w, h, rooms)
+                }
+            }
+            result.onSuccess { planRead ->
+                status = null
+                if (planRead.rooms.isEmpty() && container.gemini.enabled) {
+                    Toast.makeText(context, "Offline reader found no rooms; trying AI…", Toast.LENGTH_SHORT).show()
+                    runAiRead(planRead.path, planRead.w, planRead.h)
+                } else {
+                    if (planRead.rooms.isEmpty()) {
+                        Toast.makeText(context, "No rooms detected offline. Try a clearer plan or tap Try AI.", Toast.LENGTH_LONG).show()
+                    }
+                    read = planRead
+                }
+            }.onFailure { fail("Floor plan: ${it.message}") }
         }
     }
 
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
-        if (!container.gemini.enabled) {
-            fail("Reading floor plans needs a free Gemini API key: My business → AI design assistant")
-            return@LaunchedEffect
-        }
         pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
@@ -156,8 +187,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                         Text(s, Modifier.padding(start = 12.dp))
                     }
                     Text(
-                        "The whole plan is read first, then all rooms zoomed in, so walls, doors and windows are placed accurately. " +
-                            "Usually under a minute.",
+                        "Runs on your device with no internet or API key. You can drag any door or window on the next screen.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp),
@@ -172,6 +202,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
         FloorPlanReview(
             imagePath = r.path, imageW = r.w, imageH = r.h, rooms = r.rooms, feet = feet,
             onCancel = { read = null; onClose() },
+            onRetryWithAi = { runAiRead(r.path, r.w, r.h) },
             onConfirm = { chosen ->
                 read = null
                 scope.launch {

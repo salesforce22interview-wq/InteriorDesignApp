@@ -126,6 +126,7 @@ private fun NumField(mm: Float, feet: Boolean, label: String, key: Any, modifier
 fun FloorPlanReview(
     imagePath: String, imageW: Int, imageH: Int, rooms: List<FloorPlan.Room>, feet: Boolean,
     onCancel: () -> Unit, onConfirm: (List<FloorPlan.Room>) -> Unit,
+    onRetryWithAi: (() -> Unit)? = null,
 ) {
     val edits = remember { rooms.map(::EditRoom) }
     var selRoom by remember { mutableIntStateOf(-1) }
@@ -240,6 +241,9 @@ fun FloorPlanReview(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onCancel) { Text("Cancel") }
                     Text("Check the floor plan", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (onRetryWithAi != null) {
+                        TextButton(onClick = onRetryWithAi) { Text("Try AI") }
+                    }
                     val n = edits.count { it.include && it.name.isNotBlank() && it.length > 0f && it.width > 0f }
                     TextButton(onClick = { onConfirm(edits.filter { it.include }.map { it.toRoom() }) }, enabled = n > 0) { Text("Create ($n)") }
                 }

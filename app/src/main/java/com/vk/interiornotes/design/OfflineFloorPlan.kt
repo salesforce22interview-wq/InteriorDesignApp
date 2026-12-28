@@ -196,39 +196,48 @@ object OfflineFloorPlan {
 
     /**
      * Casts outward from ([cx], [cy]) in mask pixels to find the enclosing vertical and horizontal walls, then snaps
-     * all four edges to the inner wall faces via [PlanVision.snapRoom].
+     * all four edges to the inner wall faces via [PlanVision.snapRoom]. Uses a wide band so a door or window aligned
+     * with the room label does not let the scan shoot past the wall.
      */
     private fun findRoomBox(mask: PlanVision.Mask, cx: Float, cy: Float): FloatArray {
         val x = cx.toInt().coerceIn(0, mask.w - 1)
         val y = cy.toInt().coerceIn(0, mask.h - 1)
-        val bandY = max(12, (mask.h * 0.04f).toInt())
-        val bandX = max(12, (mask.w * 0.04f).toInt())
+        val bandY = max(24, (mask.h * 0.12f).toInt())
         val minSpan = max(mask.minT * 4, 16)
 
-        fun vHit(px: Int): Boolean {
-            val y0 = max(0, y - bandY); val y1 = min(mask.h - 1, y + bandY)
+        fun vDensity(px: Int, ya: Int, yb: Int): Float {
+            if (yb <= ya) return 0f
             var c = 0
-            for (py in y0..y1) if (mask.vWall(px, py)) c++
-            return c >= (y1 - y0 + 1) * 0.35f
+            for (py in ya..yb) if (mask.vWall(px, py)) c++
+            return c.toFloat() / (yb - ya + 1)
         }
 
-        fun hHit(py: Int): Boolean {
-            val x0 = max(0, x - bandX); val x1 = min(mask.w - 1, x + bandX)
+        fun hDensity(py: Int, xa: Int, xb: Int): Float {
+            if (xb <= xa) return 0f
             var c = 0
-            for (px in x0..x1) if (mask.hWall(px, py)) c++
-            return c >= (x1 - x0 + 1) * 0.35f
+            for (px in xa..xb) if (mask.hWall(px, py)) c++
+            return c.toFloat() / (xb - xa + 1)
         }
 
+        val ya0 = max(0, y - bandY); val yb0 = min(mask.h - 1, y + bandY)
         var x0 = x - minSpan
-        while (x0 > 0 && !vHit(x0)) x0--
+        while (x0 > 0 && vDensity(x0, ya0, yb0) < 0.2f) x0--
         var x1 = x + minSpan
-        while (x1 < mask.w - 1 && !vHit(x1)) x1++
-        var y0 = y - minSpan
-        while (y0 > 0 && !hHit(y0)) y0--
-        var y1 = y + minSpan
-        while (y1 < mask.h - 1 && !hHit(y1)) y1++
+        while (x1 < mask.w - 1 && vDensity(x1, ya0, yb0) < 0.2f) x1++
 
-        val raw = floatArrayOf(x0.toFloat(), y0.toFloat(), x1.toFloat(), y1.toFloat())
+        // Scan top/bottom across the full found width [x0, x1] so a centered window or door gap cannot be missed.
+        var y0 = y - minSpan
+        while (y0 > 0 && hDensity(y0, x0, x1) < 0.25f) y0--
+        var y1 = y + minSpan
+        while (y1 < mask.h - 1 && hDensity(y1, x0, x1) < 0.25f) y1++
+
+        // Refine left/right across the full found height [y0, y1].
+        var rx0 = x - minSpan
+        while (rx0 > 0 && vDensity(rx0, y0, y1) < 0.25f) rx0--
+        var rx1 = x + minSpan
+        while (rx1 < mask.w - 1 && vDensity(rx1, y0, y1) < 0.25f) rx1++
+
+        val raw = floatArrayOf(rx0.toFloat(), y0.toFloat(), rx1.toFloat(), y1.toFloat())
         return PlanVision.snapRoom(mask, raw)
     }
 }

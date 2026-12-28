@@ -154,8 +154,11 @@ object PlanVision {
         return from + i + if (inward > 0) 1f else 0f
     }
 
-    /** [box] snapped to the inner faces of the surrounding walls; sides with no wall line found keep their position. */
-    fun snapRoom(m: Mask, box: FloatArray): FloatArray {
+    /**
+     * [box] snapped to the inner faces of the surrounding walls; sides with no wall line found keep their position.
+     * Each edge looks [outward] / [inward] (shares of the box size) beyond / inside itself for a wall.
+     */
+    fun snapRoom(m: Mask, box: FloatArray, outward: Float = 0.4f, inward: Float = 0.25f): FloatArray {
         var (x0, y0, x1, y1) = box
         repeat(2) {
             val bw = x1 - x0
@@ -164,16 +167,16 @@ object PlanVision {
             val ya = (y0 + bh * 0.15f).toInt()
             val yb = (y1 - bh * 0.15f).toInt()
             val col = { x: Int -> colScore(m, x, ya, yb) }
-            val nx0 = face(col, x0, max(0, (x0 - bw * 0.4f).toInt()), min(m.w - 1, (x0 + bw * 0.25f).toInt()), +1) ?: x0
-            val nx1 = face(col, x1, max(0, (x1 - bw * 0.25f).toInt()), min(m.w - 1, (x1 + bw * 0.4f).toInt()), -1) ?: x1
+            val nx0 = face(col, x0, max(0, (x0 - bw * outward).toInt()), min(m.w - 1, (x0 + bw * inward).toInt()), +1) ?: x0
+            val nx1 = face(col, x1, max(0, (x1 - bw * inward).toInt()), min(m.w - 1, (x1 + bw * outward).toInt()), -1) ?: x1
             if (nx1 - nx0 in bw * 0.5f..bw * 1.8f) { x0 = nx0; x1 = nx1 }
 
             val nw = x1 - x0
             val xa = (x0 + nw * 0.15f).toInt()
             val xb = (x1 - nw * 0.15f).toInt()
             val row = { y: Int -> rowScore(m, y, xa, xb) }
-            val ny0 = face(row, y0, max(0, (y0 - bh * 0.4f).toInt()), min(m.h - 1, (y0 + bh * 0.25f).toInt()), +1) ?: y0
-            val ny1 = face(row, y1, max(0, (y1 - bh * 0.25f).toInt()), min(m.h - 1, (y1 + bh * 0.4f).toInt()), -1) ?: y1
+            val ny0 = face(row, y0, max(0, (y0 - bh * outward).toInt()), min(m.h - 1, (y0 + bh * inward).toInt()), +1) ?: y0
+            val ny1 = face(row, y1, max(0, (y1 - bh * inward).toInt()), min(m.h - 1, (y1 + bh * outward).toInt()), -1) ?: y1
             if (ny1 - ny0 in bh * 0.5f..bh * 1.8f) { y0 = ny0; y1 = ny1 }
         }
         return floatArrayOf(x0, y0, x1, y1)

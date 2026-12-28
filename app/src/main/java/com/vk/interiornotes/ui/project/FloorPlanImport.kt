@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.appContainer
 import com.vk.interiornotes.design.FloorPlan
-import com.vk.interiornotes.design.OfflineFloorPlan
 import com.vk.interiornotes.design.PlanImage
 import com.vk.interiornotes.design.PlanOcr
 import com.vk.interiornotes.design.PlanVision
@@ -39,12 +38,15 @@ import kotlinx.coroutines.withContext
 /** Vision model for floor plans: reads drawings far better than the light default model (free tier: 20 requests a day). */
 private const val PLAN_MODEL = "gemini-3.8-flash"
 
-private class PlanRead(val path: String, val w: Int, val h: Int, val rooms: List<FloorPlan.Room>)
+private class PlanRead(
+    val path: String, val w: Int, val h: Int, val rooms: List<FloorPlan.Room>,
+    val mask: PlanVision.Mask?, val texts: List<PlanOcr.TextBox>,
+)
 
 /**
- * Pick a floor plan image → clean it up (black bands, sideways plans) → Gemini finds the rooms → each room is read
- * again zoomed in (walls, doors, windows) and checked against the image → the user checks / fixes everything on
- * the plan → rooms are created with exact sizes for the 3D design.
+ * Pick a floor plan image → clean it up (black bands) and read its walls and printed text on the device → the user
+ * drags a box around each room (snapped to the walls; doors, windows, name and size found inside) and fixes
+ * anything → rooms are created with exact sizes for the 3D design. "Try AI" reads the whole plan with Gemini instead.
  */
 @Composable
 fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
@@ -130,7 +132,8 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                             rooms[i] = runCatching { FloorPlan.mergeRoomRead(rooms[i], rr, crops[i]!!.rect, w.toFloat(), h.toFloat(), mask) }.getOrDefault(rooms[i])
                         }
                     }
-                    PlanRead(path, w, h, runCatching { FloorPlan.shareDoors(rooms, w.toFloat(), h.toFloat()) }.getOrDefault(rooms))
+                    val texts = runCatching { PlanOcr.read(path) }.getOrDefault(emptyList())
+                    PlanRead(path, w, h, runCatching { FloorPlan.shareDoors(rooms, w.toFloat(), h.toFloat()) }.getOrDefault(rooms), mask, texts)
                 }
             }
             result.onSuccess { status = null; read = it }
@@ -143,31 +146,20 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) { onClose(); return@rememberLauncherForActivityResult }
-        status = "Reading floor plan offline…"
+        status = "Preparing the plan…"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val imported = container.photos.import(uri, maxSide = 2400) ?: error("Could not read that image")
                     val path = imported.path
                     val (w, h) = PlanImage.trimDarkBorders(path) ?: (imported.width to imported.height)
-                    val mask = PlanVision.load(path) ?: error("Could not read that image")
-                    val texts = PlanOcr.read(path)
-                    val rooms = OfflineFloorPlan.parse(mask, w.toFloat(), h.toFloat(), texts)
-                    PlanRead(path, w, h, rooms)
+                    val mask = PlanVision.load(path)
+                    val texts = runCatching { PlanOcr.read(path) }.getOrDefault(emptyList())
+                    PlanRead(path, w, h, emptyList(), mask, texts)
                 }
             }
-            result.onSuccess { planRead ->
-                status = null
-                if (planRead.rooms.isEmpty() && container.gemini.enabled) {
-                    Toast.makeText(context, "Offline reader found no rooms; trying AI…", Toast.LENGTH_SHORT).show()
-                    runAiRead(planRead.path, planRead.w, planRead.h)
-                } else {
-                    if (planRead.rooms.isEmpty()) {
-                        Toast.makeText(context, "No rooms detected offline. Try a clearer plan or tap Try AI.", Toast.LENGTH_LONG).show()
-                    }
-                    read = planRead
-                }
-            }.onFailure { fail("Floor plan: ${it.message}") }
+            result.onSuccess { status = null; read = it }
+                .onFailure { fail("Floor plan: ${it.message}") }
         }
     }
 
@@ -187,7 +179,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                         Text(s, Modifier.padding(start = 12.dp))
                     }
                     Text(
-                        "Runs on your device with no internet or API key. You can drag any door or window on the next screen.",
+                        "Runs on your device with no internet or API key. Next, drag a box around each room on the plan.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp),
@@ -200,7 +192,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
 
     read?.let { r ->
         FloorPlanReview(
-            imagePath = r.path, imageW = r.w, imageH = r.h, rooms = r.rooms, feet = feet,
+            imagePath = r.path, imageW = r.w, imageH = r.h, rooms = r.rooms, feet = feet, mask = r.mask, texts = r.texts,
             onCancel = { read = null; onClose() },
             onRetryWithAi = { runAiRead(r.path, r.w, r.h) },
             onConfirm = { chosen ->

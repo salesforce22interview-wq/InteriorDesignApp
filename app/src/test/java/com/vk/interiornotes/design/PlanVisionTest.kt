@@ -220,6 +220,28 @@ class PlanVisionTest {
         assertEquals(10 * 304.8f, rooms.single().depthMm, 2f)
     }
 
+    @Test fun roughUserBoxSnapsToWallsAndFindsTheDoor() {
+        val texts = listOf(
+            PlanOcr.TextBox("BEDROOM", 200f, 205f, 300f, 230f),
+            PlanOcr.TextBox("12'0\" X 10'0\"", 195f, 240f, 305f, 265f),
+            PlanOcr.TextBox("KITCHEN", 600f, 205f, 700f, 230f),
+        )
+        val r = OfflineFloorPlan.roomFromBox(plan(arc = true), w.toFloat(), h.toFloat(), floatArrayOf(112f, 110f, 410f, 392f), texts, null, true, "Room 1")
+        assertEquals("Bedroom", r.name)
+        assertEquals(false, r.estimated)
+        assertEquals(12 * 304.8f, r.widthMm, 1f)
+        assertEquals(10 * 304.8f, r.depthMm, 1f)
+        assertEquals(100f / h * 1000f, r.box[0], 2f)
+        assertEquals(100f / w * 1000f, r.box[1], 2f)
+        assertEquals(420f / w * 1000f, r.box[3], 2f)
+        assertTrue("openings=${r.openings}", r.openings.any { it.type == "door" && it.side == "right" })
+
+        val loose = OfflineFloorPlan.roomFromBox(null, w.toFloat(), h.toFloat(), floatArrayOf(500f, 120f, 700f, 320f), emptyList(), 10f, true, "Room 2")
+        assertEquals("Room 2", loose.name)
+        assertEquals(true, loose.estimated)
+        assertEquals(2000f, loose.widthMm, 1f)
+    }
+
     @Test fun batchedReadsAreMatchedByImageNumber() {
         val reads = FloorPlan.parseRoomReads(
             """{"rooms":[{"image":2,"box_2d":[1,2,3,4],"sides":{"top":{"wall":false}}},

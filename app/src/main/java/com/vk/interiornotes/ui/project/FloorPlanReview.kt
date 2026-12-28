@@ -62,6 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.vk.interiornotes.design.FloorPlan
+import com.vk.interiornotes.design.OfflineFloorPlan
+import com.vk.interiornotes.design.PlanOcr
+import com.vk.interiornotes.design.PlanVision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
@@ -86,21 +89,39 @@ internal class EditRoom(val original: FloorPlan.Room) {
     var length by mutableFloatStateOf(original.widthMm)
     var width by mutableFloatStateOf(original.depthMm)
     var open by mutableStateOf(original.openSides.toSet())
-    val openings = mutableStateListOf<EditOpening>().apply {
-        addAll(original.openings.filter { it.side in SIDES }.map {
-            EditOpening(if (it.type.contains("door", true)) it.type.lowercase() else "window", it.side, it.offsetMm, it.widthMm)
-        })
-    }
+    var box by mutableStateOf(original.box)
+    /** Size guessed from the drawing, not printed on the plan or typed in. */
+    var estimated by mutableStateOf(original.estimated)
+    val openings = mutableStateListOf<EditOpening>().apply { addAll(edit(original.openings)) }
 
     fun sideLength(side: String) = if (side == "top" || side == "bottom") length else width
 
+    /** New size; doors and windows keep their place on the drawing. */
+    fun resize(newLength: Float, newWidth: Float) {
+        val fx = if (length > 0f) newLength / length else 1f
+        val fy = if (width > 0f) newWidth / width else 1f
+        for (o in openings) {
+            val f = if (o.side == "top" || o.side == "bottom") fx else fy
+            o.offset *= f
+            o.width *= f
+        }
+        length = newLength
+        width = newWidth
+    }
+
     fun toRoom() = original.copy(
-        name = name.trim(), widthMm = length, depthMm = width, openSides = open.toList(),
+        name = name.trim(), widthMm = length, depthMm = width, openSides = open.toList(), box = box, estimated = estimated,
         openings = openings.filter { it.side !in open }.map {
             FloorPlan.PlanOpening(type = it.type, side = it.side, offsetMm = it.offset, widthMm = it.width)
         },
     )
 }
+
+private fun edit(openings: List<FloorPlan.PlanOpening>) = openings.filter { it.side in SIDES }.map {
+    EditOpening(if (it.type.contains("door", true)) it.type.lowercase() else "window", it.side, it.offsetMm, it.widthMm)
+}
+
+private val ROOM_NAMES = listOf("Bedroom", "Master Bedroom", "Living", "Dining", "Kitchen", "Toilet", "Balcony", "Utility", "Pooja", "Foyer", "Study")
 
 private fun fmtLen(mm: Float, feet: Boolean) =
     if (mm <= 0f) "" else if (feet) "%.2f".format(mm / 304.8f).trimEnd('0').trimEnd('.') else mm.roundToInt().toString()
@@ -118,18 +139,24 @@ private fun NumField(mm: Float, feet: Boolean, label: String, key: Any, modifier
 }
 
 /**
- * Shows the plan with everything the reader understood drawn on it (rooms, doors with their swing, windows, open
- * sides). Tap a room or an opening to fix it; nothing is created until "Create rooms".
+ * The plan with the rooms marked on it. The user drags a box around each room (it snaps to the walls, and the
+ * room's doors, windows, open sides, name and printed size are read inside it), then fixes anything on the plan or
+ * in the fields: drag doors / windows, edit sizes. Nothing is created until "Create".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FloorPlanReview(
     imagePath: String, imageW: Int, imageH: Int, rooms: List<FloorPlan.Room>, feet: Boolean,
+    mask: PlanVision.Mask?, texts: List<PlanOcr.TextBox>,
     onCancel: () -> Unit, onConfirm: (List<FloorPlan.Room>) -> Unit,
     onRetryWithAi: (() -> Unit)? = null,
 ) {
-    val edits = remember { rooms.map(::EditRoom) }
-    var selRoom by remember { mutableIntStateOf(-1) }
+    val edits = remember(rooms) { mutableStateListOf<EditRoom>().apply { addAll(rooms.map(::EditRoom)) } }
+    var drawing by remember(rooms) { mutableStateOf(rooms.isEmpty()) }
+    var redraw by remember(rooms) { mutableStateOf<EditRoom?>(null) }
+    var snap by remember { mutableStateOf(true) }
+    var draft by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    var selRoom by remember(rooms) { mutableIntStateOf(-1) }
     var selOpening by remember { mutableStateOf<EditOpening?>(null) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
@@ -148,7 +175,7 @@ fun FloorPlanReview(
         }
     }
 
-    fun box(r: EditRoom): FloatArray? = r.original.box.takeIf { it.size >= 4 }?.let { b ->
+    fun box(r: EditRoom): FloatArray? = r.box.takeIf { it.size >= 4 }?.let { b ->
         floatArrayOf(min(b[1], b[3]) / 1000f * imageW, min(b[0], b[2]) / 1000f * imageH, max(b[1], b[3]) / 1000f * imageW, max(b[0], b[2]) / 1000f * imageH)
     }
 
@@ -219,6 +246,63 @@ fun FloorPlanReview(
         return true
     }
 
+    /** mm per image pixel from the rooms whose size is printed or typed in (median), or null when there are none. */
+    fun mmPerPx(): Float? {
+        val ks = edits.filter { !it.estimated && it.length > 0f && it.width > 0f }.mapNotNull { r ->
+            box(r)?.let { b -> ((r.length / (b[2] - b[0])) + (r.width / (b[3] - b[1]))) / 2 }
+        }.sorted()
+        return ks.getOrNull(ks.size / 2)
+    }
+
+    /** Re-sizes the estimated rooms once real sizes give the plan's scale. */
+    fun rescaleEstimated() {
+        val k = mmPerPx() ?: return
+        for (r in edits) {
+            if (!r.estimated) continue
+            val b = box(r) ?: continue
+            r.resize((b[2] - b[0]) * k, (b[3] - b[1]) * k)
+        }
+        moveCount++
+    }
+
+    /** A room from the box the user dragged ([a]–[e], image pixels), or that room's new box when redrawing. */
+    fun placeRoom(a: Offset, e: Offset) {
+        val k = mmPerPx() ?: run {
+            // No size known yet: a provisional scale keeps proportions until the first printed size is typed in.
+            3500f / max(kotlin.math.abs(e.x - a.x), kotlin.math.abs(e.y - a.y))
+        }
+        val target = redraw
+        val room = OfflineFloorPlan.roomFromBox(
+            mask, imageW.toFloat(), imageH.toFloat(), floatArrayOf(a.x, a.y, e.x, e.y), texts, k, snap,
+            target?.name ?: "Room ${edits.size + 1}",
+        )
+        if (target != null) {
+            val keep = !target.estimated
+            val fresh = EditRoom(room)
+            if (keep) fresh.resize(target.length, target.width)
+            target.box = room.box
+            target.open = fresh.open
+            target.openings.clear()
+            target.openings.addAll(fresh.openings)
+            if (!keep) { target.length = fresh.length; target.width = fresh.width; target.estimated = fresh.estimated }
+            redraw = null
+            drawing = false
+            selRoom = edits.indexOf(target)
+        } else {
+            val shared = FloorPlan.shareDoors(edits.map { it.toRoom() } + room, imageW.toFloat(), imageH.toFloat())
+            val fresh = EditRoom(shared.last())
+            edits.forEachIndexed { i, r ->
+                val before = r.toRoom().openings
+                shared[i].openings.filter { it !in before && it.type.contains("door", true) }.forEach { r.openings.addAll(edit(listOf(it))) }
+            }
+            edits.add(fresh)
+            selRoom = edits.lastIndex
+            if (!fresh.estimated) rescaleEstimated()
+        }
+        selOpening = null
+        moveCount++
+    }
+
     fun onTap(pos: Offset) {
         val (ip, tol) = toImage(pos) ?: return
         val sel = edits.getOrNull(selRoom)
@@ -248,10 +332,19 @@ fun FloorPlanReview(
                     TextButton(onClick = { onConfirm(edits.filter { it.include }.map { it.toRoom() }) }, enabled = n > 0) { Text("Create ($n)") }
                 }
                 Text(
-                    "Orange = door, blue = window, dashed = open side. Drag a door or window along the walls to move it; tap a room to edit it; pinch to zoom.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    when {
+                        redraw != null -> "Drag a new box around ${redraw!!.name.ifBlank { "the room" }}, roughly along its walls."
+                        drawing -> "Drag a box around each room, roughly along its walls; it snaps to the walls and finds doors and windows. Pinch to zoom."
+                        else -> "Orange = door, blue = window, dashed = open side. Drag a door or window along the walls to move it; tap a room to edit it; pinch to zoom."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (drawing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = drawing, onClick = { drawing = !drawing; redraw = null }, label = { Text(if (drawing) "Drawing rooms – tap to stop" else "Draw rooms") })
+                    FilterChip(selected = snap, onClick = { snap = !snap }, label = { Text("Snap to walls") })
+                }
                 Box(
                     Modifier.fillMaxWidth().weight(1.15f).clipToBounds().background(Color(0xFFF1F3F5))
                         .onSizeChanged { canvas = it }
@@ -259,6 +352,32 @@ fun FloorPlanReview(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val start = toImage(down.position)
+                                if (drawing) {
+                                    var pinch = false
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val pressed = ev.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) break
+                                        if (pressed.size > 1) { pinch = true; draft = null }
+                                        if (pinch) {
+                                            zoom = (zoom * ev.calculateZoom()).coerceIn(1f, 6f)
+                                            pan = if (zoom == 1f) Offset.Zero else pan + ev.calculatePan()
+                                        } else if (start != null) {
+                                            toImage(pressed.first().position)?.let { draft = start.first to it.first }
+                                        }
+                                        ev.changes.forEach { it.consume() }
+                                    }
+                                    val d = draft
+                                    draft = null
+                                    if (pinch) return@awaitEachGesture
+                                    val tol = start?.second ?: return@awaitEachGesture
+                                    if (d != null && kotlin.math.abs(d.second.x - d.first.x) > tol * 2 && kotlin.math.abs(d.second.y - d.first.y) > tol * 2) {
+                                        placeRoom(d.first, d.second)
+                                    } else {
+                                        onTap(down.position)
+                                    }
+                                    return@awaitEachGesture
+                                }
                                 val grab = start?.let { (ip, tol) -> openingAt(ip, tol * 1.4f) }
                                 var grip = 0f
                                 if (grab != null) {
@@ -352,6 +471,14 @@ fun FloorPlanReview(
                             text.color = if (selected) android.graphics.Color.parseColor("#D6336C") else android.graphics.Color.parseColor("#5F3DC4")
                             drawContext.canvas.nativeCanvas.drawText(r.name, tl.x + 3.dp.toPx() * px, tl.y + 13.dp.toPx() * px, text)
                         }
+                        draft?.let { (a, e) ->
+                            val tl = at(min(a.x, e.x), min(a.y, e.y))
+                            val br = at(max(a.x, e.x), max(a.y, e.y))
+                            drawRect(Color(0x33D6336C), tl, Size(br.x - tl.x, br.y - tl.y))
+                            drawRect(Color(0xFFD6336C), tl, Size(br.x - tl.x, br.y - tl.y), style = Stroke(
+                                2.dp.toPx() * px, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx() * px, 4.dp.toPx() * px)),
+                            ))
+                        }
                     }
                 }
                 HorizontalDivider()
@@ -364,21 +491,39 @@ fun FloorPlanReview(
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
                     val r = edits.getOrNull(selRoom)
                     if (r == null) {
-                        Text("Tap a room on the plan (or a chip above) to check its size, walls, doors and windows.",
-                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+                        Text(
+                            if (edits.isEmpty()) "Drag a box around each room on the plan, roughly along its walls. It snaps to the walls, " +
+                                "reads the name and size printed inside if it can, and finds the doors and windows. Pinch to zoom in for small rooms like toilets."
+                            else "Tap a room on the plan (or a chip above) to check its size, walls, doors and windows.",
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp),
+                        )
                         return@Column
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(r.include, { r.include = it })
                         OutlinedTextField(r.name, { r.name = it }, singleLine = true, label = { Text("Room") }, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { edits.remove(r); selRoom = -1; selOpening = null }) { Icon(Icons.Filled.Delete, "Remove room") }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (n in ROOM_NAMES) FilterChip(selected = r.name == n, onClick = { r.name = n }, label = { Text(n) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumField(r.length, feet, "Length ↔ ($unit)", r to "L", Modifier.weight(1f)) { r.length = it }
-                        NumField(r.width, feet, "Width ↕ ($unit)", r to "W", Modifier.weight(1f)) { r.width = it }
+                        NumField(r.length, feet, "Length ↔ ($unit)", r to "L", Modifier.weight(1f)) {
+                            if (it > 0f) { r.resize(it, r.width); r.estimated = false; rescaleEstimated() }
+                        }
+                        NumField(r.width, feet, "Width ↕ ($unit)", r to "W", Modifier.weight(1f)) {
+                            if (it > 0f) { r.resize(r.length, it); r.estimated = false; rescaleEstimated() }
+                        }
                     }
-                    if (r.original.printed.isNotBlank()) {
+                    if (r.estimated) {
+                        Text("Size estimated from the drawing. Type the size printed on the plan; the other estimated rooms then follow its scale.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    } else if (r.original.printed.isNotBlank()) {
                         Text("Printed on the plan: ${r.original.printed}", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = { redraw = r; drawing = true; selOpening = null }, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("Redraw this room's box")
                     }
                     Text("Walls (A top, B right, C bottom, D left on the plan)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

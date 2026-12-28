@@ -94,35 +94,7 @@ object OfflineFloorPlan {
                 }
             }
 
-            val cover = SIDES.associateWith { PlanVision.sideCover(mask, b, it) }
-            val walled = cover.count { it.value >= 0.45f }
-            val openSides = SIDES.filter { side -> cover.getValue(side) < 0.2f && walled >= 2 }
-
-            val kx = wMm / max(1f, b[2] - b[0])
-            val ky = dMm / max(1f, b[3] - b[1])
-            val openings = SIDES.filter { it !in openSides }.flatMap { side ->
-                val horiz = side == "top" || side == "bottom"
-                val k = if (horiz) kx else ky
-                val sidePx = if (horiz) b[2] - b[0] else b[3] - b[1]
-                val minPx = max(8, (450f / k).toInt())
-                val maxPx = min((sidePx * 0.75f).toInt(), (2600f / k).toInt())
-                PlanVision.findGaps(mask, b, side, minPx, maxPx).mapNotNull { gap ->
-                    val widthMm = gap.length * k
-                    if (widthMm < 450f) return@mapNotNull null
-                    val type = when {
-                        PlanVision.hasSwing(mask, b, gap) -> "door"
-                        PlanVision.hasWindowLines(mask, b, gap) -> "window"
-                        widthMm in 600f..1100f -> "door"
-                        else -> "window"
-                    }
-                    FloorPlan.PlanOpening(
-                        type = type,
-                        side = side,
-                        offsetMm = gap.start * k,
-                        widthMm = widthMm,
-                    )
-                }
-            }
+            val (openSides, openings) = walls(mask, b, wMm, dMm)
 
             FloorPlan.Room(
                 name = cleanName(s.name),
@@ -138,6 +110,76 @@ object OfflineFloorPlan {
 
         // 4. Share doors across walls between adjacent rooms (e.g. bedroom <-> attached toilet).
         return FloorPlan.shareDoors(rooms, imageW, imageH)
+    }
+
+    /** Open sides and the doors / windows (gaps in the wall lines) of a [wMm] x [dMm] room at [b] in mask pixels. */
+    private fun walls(mask: PlanVision.Mask, b: FloatArray, wMm: Float, dMm: Float): Pair<List<String>, List<FloorPlan.PlanOpening>> {
+        if (wMm <= 0f || dMm <= 0f || b[2] - b[0] < 4f || b[3] - b[1] < 4f) return emptyList<String>() to emptyList()
+        val cover = SIDES.associateWith { PlanVision.sideCover(mask, b, it) }
+        val walled = cover.count { it.value >= 0.45f }
+        val openSides = SIDES.filter { side -> cover.getValue(side) < 0.2f && walled >= 2 }
+        val kx = wMm / (b[2] - b[0])
+        val ky = dMm / (b[3] - b[1])
+        val openings = SIDES.filter { it !in openSides }.flatMap { side ->
+            val horiz = side == "top" || side == "bottom"
+            val k = if (horiz) kx else ky
+            val sidePx = if (horiz) b[2] - b[0] else b[3] - b[1]
+            val minPx = max(4, (450f / k).toInt())
+            val maxPx = min((sidePx * 0.75f).toInt(), (2600f / k).toInt())
+            PlanVision.findGaps(mask, b, side, minPx, maxPx).map { gap ->
+                val widthMm = gap.length * k
+                val type = when {
+                    PlanVision.hasSwing(mask, b, gap) -> "door"
+                    PlanVision.hasWindowLines(mask, b, gap) -> "window"
+                    widthMm in 600f..1100f -> "door"
+                    else -> "window"
+                }
+                FloorPlan.PlanOpening(type = type, side = side, offsetMm = gap.start * k, widthMm = widthMm)
+            }
+        }
+        return openSides to openings
+    }
+
+    /**
+     * One room from a box the user dragged on the plan ([box] = `[x0, y0, x1, y1]` in image pixels of an [imageW] x
+     * [imageH] image). With [snap] the edges move to the nearest wall faces, but only a little, so beds and counters
+     * inside can't pull them in. Name and size come from the text read inside the box; without a readable size,
+     * [mmPerPx] (from the rooms already sized) estimates it, else it stays 0 for the user to type in.
+     */
+    fun roomFromBox(
+        mask: PlanVision.Mask?, imageW: Float, imageH: Float, box: FloatArray,
+        texts: List<PlanOcr.TextBox>, mmPerPx: Float?, snap: Boolean, fallbackName: String,
+    ): FloorPlan.Room {
+        val sx = (mask?.w ?: imageW.toInt()) / imageW
+        val sy = (mask?.h ?: imageH.toInt()) / imageH
+        var mb = floatArrayOf(min(box[0], box[2]) * sx, min(box[1], box[3]) * sy, max(box[0], box[2]) * sx, max(box[1], box[3]) * sy)
+        if (snap && mask != null) mb = PlanVision.snapRoom(mask, mb, outward = 0.12f, inward = 0.08f)
+        val ib = floatArrayOf(mb[0] / sx, mb[1] / sy, mb[2] / sx, mb[3] / sy)
+        val bw = ib[2] - ib[0]
+        val bh = ib[3] - ib[1]
+
+        val inside = mergeSameLine(texts.filter { it.cx in ib[0]..ib[2] && it.cy in ib[1]..ib[3] })
+        val sized = inside.firstNotNullOfOrNull { t ->
+            FloorPlan.parsePrinted(t.text)?.takeIf { min(it.first, it.second) >= 600f && max(it.first, it.second) <= 20_000f }?.let { t.text to it }
+        }
+        val name = inside.firstOrNull { t -> ROOM_WORDS.any { it in t.text.lowercase() } }?.text
+            ?.replace(Regex("""\d.*"""), "")?.trim()?.takeIf { it.length >= 2 }
+            ?: fallbackName
+        val (wMm, dMm, estimated) = when {
+            sized != null -> FloorPlan.assignSizes(sized.second.first, sized.second.second, bw, bh).let { Triple(it.first, it.second, false) }
+            mmPerPx != null && mmPerPx > 0f -> Triple(bw * mmPerPx, bh * mmPerPx, true)
+            else -> Triple(0f, 0f, true)
+        }
+        val (openSides, openings) = if (mask != null) walls(mask, mb, wMm, dMm) else emptyList<String>() to emptyList()
+        return FloorPlan.Room(
+            name = cleanName(name),
+            widthMm = wMm, depthMm = dMm,
+            printed = sized?.first.orEmpty(),
+            estimated = estimated,
+            box = listOf(ib[1] / imageH * 1000f, ib[0] / imageW * 1000f, ib[3] / imageH * 1000f, ib[2] / imageW * 1000f),
+            openings = openings,
+            openSides = openSides,
+        )
     }
 
     /** Merges OCR boxes that sit on the same horizontal line (e.g. `10'8"` + `X` + `10'0"`). */

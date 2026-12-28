@@ -4,8 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -29,6 +35,33 @@ object AppUpdater {
     private const val KEY_INSTALLED_TAG = "installed_updated_at"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** True from the version check until the installer opens (or it fails). */
+    var running by mutableStateOf(false)
+        private set
+
+    /** Download progress 0..1, or null while checking / when the size is unknown. */
+    var progress by mutableStateOf<Float?>(null)
+        private set
+
+    /**
+     * Checks and downloads in the background, independent of any screen, so the app stays usable meanwhile.
+     * [onMessage] gets "up to date", permission and failure messages.
+     */
+    fun start(context: Context, onMessage: (String) -> Unit) {
+        if (running) return
+        val app = context.applicationContext
+        running = true
+        progress = null
+        scope.launch {
+            val res = downloadAndInstall(app)
+            running = false
+            progress = null
+            res.onSuccess { msg -> if (msg != "Installer opened.") onMessage(msg) }
+                .onFailure { onMessage("Update failed: ${it.message}") }
+        }
+    }
 
     suspend fun downloadAndInstall(context: Context): Result<String> = runCatching {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -109,8 +142,23 @@ object AppUpdater {
                     continue
                 }
                 if (code != 200) error("HTTP $code")
+                val total = conn.contentLengthLong
                 conn.inputStream.use { input ->
-                    out.outputStream().use { output -> input.copyTo(output) }
+                    out.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        var shown = -1
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            done += n
+                            if (total > 0) {
+                                val pct = (done * 100 / total).toInt()
+                                if (pct != shown) { shown = pct; progress = pct / 100f }
+                            }
+                        }
+                    }
                 }
                 return
             } finally {

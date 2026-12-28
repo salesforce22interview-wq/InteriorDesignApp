@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -58,6 +61,7 @@ import com.vk.interiornotes.ui.projects.ProjectDialog
 import com.vk.interiornotes.ui.projects.ProjectsScreen
 import com.vk.interiornotes.ui.settings.BrandingScreen
 import com.vk.interiornotes.ui.theme.AppTheme
+import com.vk.interiornotes.util.AppUpdater
 import com.vk.interiornotes.util.DeviceGate
 import com.vk.interiornotes.util.SharedPlace
 import kotlinx.coroutines.launch
@@ -67,7 +71,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleShare(intent)
-        setContent { AppTheme { DeviceGateHost { AppNav() } } }
+        setContent {
+            AppTheme {
+                Box(Modifier.fillMaxSize()) {
+                    DeviceGateHost { AppNav() }
+                    UpdateProgress(Modifier.align(Alignment.BottomEnd))
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -79,6 +90,29 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
         (application as InteriorApp).container.onSharedText(text)
+    }
+}
+
+/** Floating pill on every screen while an app update checks / downloads; the ring fills with the download. */
+@Composable
+private fun UpdateProgress(modifier: Modifier) {
+    if (!AppUpdater.running) return
+    val p = AppUpdater.progress
+    Surface(
+        modifier = modifier.navigationBarsPadding().padding(12.dp),
+        shape = RoundedCornerShape(24.dp),
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (p == null) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
+            else CircularProgressIndicator(progress = { p }, modifier = Modifier.size(22.dp), strokeWidth = 3.dp)
+            Text(
+                if (p == null) "Checking for update…" else "Downloading update ${(p * 100).toInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
     }
 }
 

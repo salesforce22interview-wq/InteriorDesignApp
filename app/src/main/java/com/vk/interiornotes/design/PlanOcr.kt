@@ -27,7 +27,13 @@ object PlanOcr {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return emptyList()
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-        val bm = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return emptyList()
+        val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return emptyList()
+        // Room sizes on screenshots are only ~8 px tall; text recognition needs ~16+ px, so small plans are enlarged.
+        val up = (maxSide.toFloat() / max(decoded.width, decoded.height)).coerceIn(1f, 3f)
+        val bm = if (up > 1.2f) {
+            android.graphics.Bitmap.createScaledBitmap(decoded, (decoded.width * up).toInt(), (decoded.height * up).toInt(), true)
+                .also { decoded.recycle() }
+        } else decoded
         val sx = bounds.outWidth.toFloat() / bm.width
         val sy = bounds.outHeight.toFloat() / bm.height
         val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)

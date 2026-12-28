@@ -351,6 +351,12 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
         val s = printed.lowercase()
             .replace('’', '\'').replace('‘', '\'').replace('′', '\'').replace('´', '\'').replace('`', '\'')
             .replace('”', '"').replace('“', '"').replace('″', '"').replace("''", "\"")
+            // Text-recognition slips in tiny print: O for 0, l / I / | for 1, inches mark read as a second foot mark.
+            .replace(Regex("""(?<=[\d'])o|o(?=[\d'"])"""), "0")
+            .replace(Regex("""(?<=[\d'])[il|]|[il|](?=[\d'"])"""), "1")
+            .replace(Regex("""(\d+)'(\d{1,2})'(?!\d)"""), "$1'$2\"")
+            // 13'0" read without the foot mark as 130" (3-4 digits then an inch mark): last 1-2 digits are inches.
+            .replace(Regex("""(?<![\d'.])(\d{1,2})(\d)"""")) { m -> "${m.groupValues[1]}'${m.groupValues[2]}\"" }
         // If a line has both feet and metres like `10'8" x 10'0" (3.25 x 3.05)`, try the part before '(' first.
         if ('(' in s) parsePrinted(s.substringBefore('('))?.let { return it }
         val rawParts = s.split(Regex("""\s*(?:x|×|\*|by)\s*""")).filter { p -> p.any { it.isDigit() } }

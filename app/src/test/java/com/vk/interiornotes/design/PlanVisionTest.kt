@@ -242,6 +242,54 @@ class PlanVisionTest {
         assertEquals(2000f, loose.widthMm, 1f)
     }
 
+    private fun brochure(): PlanVision.Mask {
+        val img = javax.imageio.ImageIO.read(javaClass.classLoader!!.getResource("brochure.jpg"))
+        val px = IntArray(img.width * img.height)
+        img.getRGB(0, 0, img.width, img.height, px, 0, img.width)
+        return PlanVision.Mask.fromArgb(img.width, img.height, px)
+    }
+
+    private fun describe(r: FloorPlan.Room) = "box=${r.box.map { it.toInt() }} open=${r.openSides} " +
+        r.openings.joinToString { "${it.type}@${it.side} ${it.offsetMm.toInt()}+${it.widthMm.toInt()}" }
+
+    @Test fun brochureMasterBedroomHasBothDoorsAndBothWindows() {
+        val m = brochure()
+        val fw = m.w.toFloat(); val fh = m.h.toFloat()
+        val size = listOf(PlanOcr.TextBox("13'0\" X 11'0\"", 147f, 412f, 215f, 425f))
+        // Rough box as dragged on the phone: past the outer wall to the dashed window outline.
+        val r = OfflineFloorPlan.roomFromBox(m, fw, fh, floatArrayOf(86f, 362f, 300f, 540f), size, null, true, "Room 1")
+        val info = describe(r)
+        assertEquals(info, 108f, r.box[1] / 1000f * fw, 3f)
+        assertEquals(info, 291f, r.box[3] / 1000f * fw, 3f)
+        assertEquals(info, 378f, r.box[0] / 1000f * fh, 3f)
+        assertEquals(info, 526f, r.box[2] / 1000f * fh, 3f)
+        assertEquals(info, false, r.estimated)
+        assertEquals(info, emptyList<String>(), r.openSides)
+        fun has(type: String, side: String) = r.openings.any { it.side == side && it.type.contains(type) }
+        assertTrue(info, has("door", "top"))
+        assertTrue(info, has("door", "right"))
+        assertTrue(info, has("window", "bottom"))
+        assertTrue(info, has("window", "left"))
+        assertTrue(info, r.openings.none { it.side == "top" && it.type == "window" })
+    }
+
+    @Test fun brochureLivingIsOpenToDiningAndSofaIsNotAWindow() {
+        val m = brochure()
+        val r = OfflineFloorPlan.roomFromBox(m, m.w.toFloat(), m.h.toFloat(), floatArrayOf(355f, 75f, 510f, 245f), emptyList(), 25f, true, "Living")
+        val info = describe(r)
+        assertEquals(info, listOf("bottom"), r.openSides)
+        assertTrue(info, r.openings.any { it.side == "top" && it.type == "window" })
+        assertTrue(info, r.openings.none { it.side == "left" && it.type == "window" })
+    }
+
+    @Test fun printedSizesSurviveTextRecognitionSlips() {
+        fun mm(s: String) = FloorPlan.parsePrinted(s)
+        assertEquals(13 * 304.8f, mm("13'O\" X 11'0\"")!!.first, 1f)
+        assertEquals(11 * 304.8f, mm("13'0\" X l1'0\"")!!.second, 1f)
+        assertEquals(13 * 304.8f, mm("130\" X 110\"")!!.first, 1f)
+        assertEquals(10 * 304.8f + 8 * 25.4f, mm("10'8' X 10'0'")!!.first, 1f)
+    }
+
     @Test fun batchedReadsAreMatchedByImageNumber() {
         val reads = FloorPlan.parseRoomReads(
             """{"rooms":[{"image":2,"box_2d":[1,2,3,4],"sides":{"top":{"wall":false}}},

@@ -17,7 +17,11 @@ object PlanVision {
      * [dark]: wall-dark pixels; [ink]: any drawn line, including the lighter grey of door arcs. Walls drawn as two
      * thin parallel lines are closed into one solid band (across the wall only) before the thickness checks.
      */
-    class Mask(val w: Int, val h: Int, val dark: BooleanArray, val ink: BooleanArray = dark) {
+    class Mask(
+        val w: Int, val h: Int, val dark: BooleanArray, val ink: BooleanArray = dark,
+        /** Window glass: the blue-tinted strips coloured brochures draw inside the wall. */
+        val glass: BooleanArray = BooleanArray(w * h),
+    ) {
         val minT = max(3, (max(w, h) * 0.0025f).roundToInt())
         val maxT = max(minT + 2, (max(w, h) * 0.035f).roundToInt())
         private val gapMax = max(4, (max(w, h) * 0.006f).roundToInt())
@@ -79,17 +83,39 @@ object PlanVision {
         }
 
         companion object {
-            /** Thresholds follow the image: a photo of a printout is greyer than a digital brochure. */
+            /**
+             * Thresholds follow the image: a photo of a printout is greyer than a digital brochure. In coloured
+             * brochures walls are dark GREY while wood, beds and sofas are coloured, so only grey pixels count as
+             * wall there, and blue-tinted strips are window glass. Tinted photos (no grey walls) skip that.
+             */
             fun fromArgb(w: Int, h: Int, argb: IntArray): Mask {
-                val lum = IntArray(w * h) {
-                    val c = argb[it]
-                    (0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)).toInt().coerceIn(0, 255)
+                val n = w * h
+                val lum = IntArray(n)
+                val chroma = IntArray(n)
+                val blue = IntArray(n)
+                for (i in 0 until n) {
+                    val c = argb[i]
+                    val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+                    lum[i] = (0.299f * r + 0.587f * g + 0.114f * b).toInt().coerceIn(0, 255)
+                    chroma[i] = max(r, max(g, b)) - min(r, min(g, b))
+                    blue[i] = b - r
                 }
                 val t = otsu(lum)
                 val darkT = (t - 25).coerceIn(80, 140)
                 val inkT = (t + 5).coerceIn(130, 200)
-                return Mask(w, h, BooleanArray(w * h) { lum[it] < darkT }, BooleanArray(w * h) { lum[it] < inkT })
+                var darkCount = 0
+                var greyDark = 0
+                for (i in 0 until n) if (lum[i] < darkT) { darkCount++; if (chroma[i] < GREY) greyDark++ }
+                val greyWalls = darkCount > 0 && greyDark >= darkCount * 0.5f
+                return Mask(
+                    w, h,
+                    BooleanArray(n) { lum[it] < darkT && (!greyWalls || chroma[it] < GREY) },
+                    BooleanArray(n) { lum[it] < inkT },
+                    if (greyWalls) BooleanArray(n) { blue[it] >= 18 && lum[it] in 70..225 } else BooleanArray(n),
+                )
             }
+
+            private const val GREY = 24
 
             fun otsu(lum: IntArray): Int {
                 val hist = IntArray(256)
@@ -351,6 +377,53 @@ object PlanVision {
             while (t < hi && !wallAt(m, room, side, t)) t++
             val len = t - start
             if (len in minPx..maxPx) out += Placed(side, (start - lo).toFloat(), len.toFloat())
+        }
+        return out
+    }
+
+    /** Is there window glass in the wall just outside [side] of [room] at pixel [t] along it? */
+    private fun glassAt(m: Mask, room: FloatArray, side: String, t: Int): Boolean {
+        val (x0, y0, x1, y1) = room
+        val band = max(m.minT * 3, 8)
+        for (k in 1..band) {
+            val (px, py) = when (side) {
+                "top" -> t to y0.toInt() - k
+                "bottom" -> t to y1.toInt() + k - 1
+                "left" -> x0.toInt() - k to t
+                else -> x1.toInt() + k - 1 to t
+            }
+            if (px in 0 until m.w && py in 0 until m.h && m.glass[py * m.w + px]) return true
+        }
+        return false
+    }
+
+    /** Share of [p] (along [side] of [room]) with window glass in the wall. */
+    fun glassShare(m: Mask, room: FloatArray, p: Placed): Float {
+        val lo = ((if (horizontalSide(p.side)) room[0] else room[1]) + p.start).toInt()
+        val n = p.length.toInt()
+        if (n <= 0) return 0f
+        var c = 0
+        for (t in lo until lo + n) if (glassAt(m, room, p.side, t)) c++
+        return c.toFloat() / n
+    }
+
+    /** Windows drawn as glass strips inside the wall along [side] of [room], at least [minPx] long. */
+    fun glassRuns(m: Mask, room: FloatArray, side: String, minPx: Int): List<Placed> {
+        val (x0, y0, x1, y1) = room
+        val lo = (if (horizontalSide(side)) x0 else y0).toInt()
+        val hi = (if (horizontalSide(side)) x1 else y1).toInt()
+        val out = mutableListOf<Placed>()
+        var t = lo
+        while (t < hi) {
+            if (!glassAt(m, room, side, t)) { t++; continue }
+            val start = t
+            var end = t
+            var miss = 0
+            while (t < hi && miss <= m.minT) {
+                if (glassAt(m, room, side, t)) { end = t + 1; miss = 0 } else miss++
+                t++
+            }
+            if (end - start >= minPx) out += Placed(side, (start - lo).toFloat(), (end - start).toFloat())
         }
         return out
     }

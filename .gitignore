@@ -7,3 +7,7 @@ local.properties
 captures/
 .kotlin/
 .proto/
+
+# Signing keys must never be committed
+*.jks
+*.keystore

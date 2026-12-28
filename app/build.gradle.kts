@@ -19,16 +19,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The signing key is never stored in the repo. CI decodes it from a GitHub secret into INTEQO_KEYSTORE
+    // and passes its password in INTEQO_KEYSTORE_PASSWORD. Without them (local builds) the APK is unsigned.
     signingConfigs {
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        create("inteqo") {
+            storeFile = System.getenv("INTEQO_KEYSTORE")?.let { file(it) }
+            storePassword = System.getenv("INTEQO_KEYSTORE_PASSWORD")
+            keyAlias = "inteqo"
+            keyPassword = System.getenv("INTEQO_KEYSTORE_PASSWORD")
         }
     }
 
     buildTypes {
+        getByName("debug") {
+            if (System.getenv("INTEQO_KEYSTORE") != null) {
+                signingConfig = signingConfigs.getByName("inteqo")
+            }
+        }
         release {
             isMinifyEnabled = false
         }

@@ -79,6 +79,10 @@
   .nav button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
     padding: 8px 12px; cursor: pointer; font-size: 14px; }
   .nav button:hover { border-color: var(--brand); }
+  .nav button.playing { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .nav select { width: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 7px 10px; font-size: 13px; cursor: pointer; }
+  .nav select:hover { border-color: var(--brand); }
   .count { color: var(--muted); font-size: 13px; min-width: 60px; text-align: center; }
   .brandmark { position: fixed; bottom: 18px; left: 22px; color: var(--muted); font-size: 13px; z-index: 5; }
   .overview { position: fixed; inset: 0; background: rgba(8,12,18,.96); z-index: 10; display: none; padding: 4vh 4vw; overflow-y: auto; }
@@ -109,7 +113,7 @@
       <div class="card"><div class="stat">100%</div><p>works offline on site</p></div>
     </div>
     <p class="hint" style="margin-top:26px">Use <span class="kbd">←</span> <span class="kbd">→</span> or the buttons to move ·
-      <span class="kbd">O</span> for all slides · <span class="kbd">F</span> for full screen · tap the orange dots on screenshots.</p>
+      <span class="kbd">P</span> for auto-play · <span class="kbd">O</span> for all slides · <span class="kbd">F</span> for full screen · tap the orange dots on screenshots.</p>
   </div>
 </section>
 
@@ -379,6 +383,13 @@
 <div class="bar" id="bar"></div>
 <div class="brandmark">Interior Site Notes</div>
 <div class="nav">
+  <button id="playBtn" onclick="toggleAutoPlay()" title="Auto-play / Pause (P)">▶ Auto</button>
+  <select id="speedSel" onchange="setAutoSpeed(this.value)" title="Auto-play speed">
+    <option value="0.5">0.5× (12s)</option>
+    <option value="1" selected>1× (6s)</option>
+    <option value="1.5">1.5× (4s)</option>
+    <option value="2">2× (3s)</option>
+  </select>
   <button onclick="toggleOverview()" title="All slides (O)">▦</button>
   <button onclick="go(cur-1)" title="Previous (←)">◀</button>
   <span class="count" id="count"></span>
@@ -390,16 +401,59 @@
 <script>
 const slides = [...document.querySelectorAll('.slide')];
 let cur = 0;
+let autoPlaying = false;
+let autoSpeed = 1;
+let autoTimer = null;
+const BASE_DELAY_MS = 6000;
 const slideIndex = t => slides.findIndex(s => s.dataset.title === t);
+
+function scheduleAutoNext() {
+  clearTimeout(autoTimer);
+  if (!autoPlaying) return;
+  const video = slides[cur].querySelector('video');
+  if (video && !video.ended) {
+    video.play().catch(() => {});
+    video.onended = () => { if (autoPlaying) advanceAuto(); };
+    return;
+  }
+  autoTimer = setTimeout(advanceAuto, Math.round(BASE_DELAY_MS / autoSpeed));
+}
+
+function advanceAuto() {
+  if (!autoPlaying) return;
+  if (cur < slides.length - 1) go(cur + 1);
+  else stopAutoPlay();
+}
+
+function startAutoPlay() {
+  if (cur === slides.length - 1) go(0);
+  autoPlaying = true;
+  const btn = document.getElementById('playBtn');
+  btn.textContent = '⏸ Pause';
+  btn.classList.add('playing');
+  scheduleAutoNext();
+}
+
+function stopAutoPlay() {
+  autoPlaying = false;
+  clearTimeout(autoTimer);
+  const btn = document.getElementById('playBtn');
+  btn.textContent = '▶ Auto';
+  btn.classList.remove('playing');
+}
+
+function toggleAutoPlay() { autoPlaying ? stopAutoPlay() : startAutoPlay(); }
+function setAutoSpeed(v) { autoSpeed = parseFloat(v) || 1; if (autoPlaying) scheduleAutoNext(); }
 
 function go(i) {
   i = Math.max(0, Math.min(slides.length - 1, i));
   slides.forEach((s, k) => { s.classList.toggle('active', k === i); s.classList.toggle('prev', k < i); });
-  if (cur !== i) slides[cur].querySelectorAll('video').forEach(v => v.pause());
+  if (cur !== i) slides[cur].querySelectorAll('video').forEach(v => { v.pause(); v.onended = null; });
   cur = i;
   document.getElementById('bar').style.width = ((i + 1) / slides.length * 100) + '%';
   document.getElementById('count').textContent = (i + 1) + ' / ' + slides.length;
   history.replaceState(null, '', '#' + (i + 1));
+  if (autoPlaying) scheduleAutoNext();
 }
 function fullscreen() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
 function toggleOverview() { document.getElementById('overview').classList.toggle('show'); }
@@ -410,9 +464,10 @@ document.addEventListener('keydown', e => {
   if (['ArrowLeft', 'PageUp'].includes(e.key)) go(cur - 1);
   if (e.key === 'Home') go(0);
   if (e.key === 'End') go(slides.length - 1);
+  if (e.key.toLowerCase() === 'p') toggleAutoPlay();
   if (e.key.toLowerCase() === 'f') fullscreen();
   if (e.key.toLowerCase() === 'o') toggleOverview();
-  if (e.key === 'Escape') document.getElementById('overview').classList.remove('show');
+  if (e.key === 'Escape') { stopAutoPlay(); document.getElementById('overview').classList.remove('show'); }
 });
 let tx = null;
 document.addEventListener('touchstart', e => tx = e.touches[0].clientX, { passive: true });

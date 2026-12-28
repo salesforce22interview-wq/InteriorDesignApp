@@ -1,0 +1,343 @@
+package com.vk.interiornotes.ui.project
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.vk.interiornotes.design.FloorPlan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private val SIDES = listOf("top", "right", "bottom", "left")
+private fun letter(side: String) = when (side) { "top" -> "A"; "right" -> "B"; "bottom" -> "C"; else -> "D" }
+
+internal class EditOpening(type: String, side: String, offsetMm: Float, widthMm: Float) {
+    var type by mutableStateOf(type)
+    var side by mutableStateOf(side)
+    var offset by mutableFloatStateOf(offsetMm)
+    var width by mutableFloatStateOf(widthMm)
+    val isDoor get() = type.contains("door", true)
+}
+
+internal class EditRoom(val original: FloorPlan.Room) {
+    var include by mutableStateOf(true)
+    var name by mutableStateOf(original.name)
+    var length by mutableFloatStateOf(original.widthMm)
+    var width by mutableFloatStateOf(original.depthMm)
+    var open by mutableStateOf(original.openSides.toSet())
+    val openings = mutableStateListOf<EditOpening>().apply {
+        addAll(original.openings.filter { it.side in SIDES }.map {
+            EditOpening(if (it.type.contains("door", true)) it.type.lowercase() else "window", it.side, it.offsetMm, it.widthMm)
+        })
+    }
+
+    fun sideLength(side: String) = if (side == "top" || side == "bottom") length else width
+
+    fun toRoom() = original.copy(
+        name = name.trim(), widthMm = length, depthMm = width, openSides = open.toList(),
+        openings = openings.filter { it.side !in open }.map {
+            FloorPlan.PlanOpening(type = it.type, side = it.side, offsetMm = it.offset, widthMm = it.width)
+        },
+    )
+}
+
+private fun fmtLen(mm: Float, feet: Boolean) =
+    if (mm <= 0f) "" else if (feet) "%.2f".format(mm / 304.8f).trimEnd('0').trimEnd('.') else mm.roundToInt().toString()
+
+@Composable
+private fun NumField(mm: Float, feet: Boolean, label: String, key: Any, modifier: Modifier, onChange: (Float) -> Unit) {
+    var text by remember(key) { mutableStateOf(fmtLen(mm, feet)) }
+    OutlinedTextField(
+        text,
+        { t -> text = t; t.trim().replace(',', '.').toFloatOrNull()?.let { v -> onChange(if (feet) v * 304.8f else v) } },
+        label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = modifier, textStyle = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/**
+ * Shows the plan with everything the reader understood drawn on it (rooms, doors with their swing, windows, open
+ * sides). Tap a room or an opening to fix it; nothing is created until "Create rooms".
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FloorPlanReview(
+    imagePath: String, imageW: Int, imageH: Int, rooms: List<FloorPlan.Room>, feet: Boolean,
+    onCancel: () -> Unit, onConfirm: (List<FloorPlan.Room>) -> Unit,
+) {
+    val edits = remember { rooms.map(::EditRoom) }
+    var selRoom by remember { mutableIntStateOf(-1) }
+    var selOpening by remember { mutableStateOf<EditOpening?>(null) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    var canvas by remember { mutableStateOf(IntSize.Zero) }
+    val unit = if (feet) "ft" else "mm"
+    val image by produceState<ImageBitmap?>(null, imagePath) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(imagePath, o)
+                var s = 1
+                while (max(o.outWidth, o.outHeight) / (s * 2) >= 2000) s *= 2
+                BitmapFactory.decodeFile(imagePath, BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    fun box(r: EditRoom): FloatArray? = r.original.box.takeIf { it.size >= 4 }?.let { b ->
+        floatArrayOf(min(b[1], b[3]) / 1000f * imageW, min(b[0], b[2]) / 1000f * imageH, max(b[1], b[3]) / 1000f * imageW, max(b[0], b[2]) / 1000f * imageH)
+    }
+
+    /** Opening as a segment in image pixels: start, end. */
+    fun segment(r: EditRoom, b: FloatArray, o: EditOpening): Pair<Offset, Offset> {
+        val len = r.sideLength(o.side).takeIf { it > 0f } ?: 1f
+        val f0 = (o.offset / len).coerceIn(0f, 1f)
+        val f1 = ((o.offset + o.width) / len).coerceIn(0f, 1f)
+        return when (o.side) {
+            "top" -> Offset(b[0] + f0 * (b[2] - b[0]), b[1]) to Offset(b[0] + f1 * (b[2] - b[0]), b[1])
+            "bottom" -> Offset(b[0] + f0 * (b[2] - b[0]), b[3]) to Offset(b[0] + f1 * (b[2] - b[0]), b[3])
+            "left" -> Offset(b[0], b[1] + f0 * (b[3] - b[1])) to Offset(b[0], b[1] + f1 * (b[3] - b[1]))
+            else -> Offset(b[2], b[1] + f0 * (b[3] - b[1])) to Offset(b[2], b[1] + f1 * (b[3] - b[1]))
+        }
+    }
+
+    fun fit(): Triple<Float, Float, Float> {
+        val f = min(canvas.width / imageW.toFloat(), canvas.height / imageH.toFloat())
+        return Triple(f, (canvas.width - imageW * f) / 2, (canvas.height - imageH * f) / 2)
+    }
+
+    fun onTap(pos: Offset) {
+        val c = Offset(canvas.width / 2f, canvas.height / 2f)
+        val p = (pos - c - pan) / zoom + c
+        val (f, left, top) = fit()
+        if (f <= 0f) return
+        val ip = Offset((p.x - left) / f, (p.y - top) / f)
+        val tol = 18f / (f * zoom)
+        for ((i, r) in edits.withIndex()) {
+            val b = box(r) ?: continue
+            for (o in r.openings) {
+                val (a, e) = segment(r, b, o)
+                val len2 = (e - a).getDistanceSquared()
+                val t = if (len2 == 0f) 0f else (((ip - a).x * (e - a).x + (ip - a).y * (e - a).y) / len2).coerceIn(0f, 1f)
+                val q = a + (e - a) * t
+                if (hypot(ip.x - q.x, ip.y - q.y) <= tol) { selRoom = i; selOpening = o; return }
+            }
+        }
+        val hit = edits.withIndex().filter { (_, r) -> box(r)?.let { ip.x in it[0]..it[2] && ip.y in it[1]..it[3] } == true }
+            .minByOrNull { (_, r) -> box(r)!!.let { (it[2] - it[0]) * (it[3] - it[1]) } }
+        selRoom = hit?.index ?: -1
+        selOpening = null
+    }
+
+    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onCancel) { Text("Cancel") }
+                    Text("Check the floor plan", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    val n = edits.count { it.include && it.name.isNotBlank() && it.length > 0f && it.width > 0f }
+                    TextButton(onClick = { onConfirm(edits.filter { it.include }.map { it.toRoom() }) }, enabled = n > 0) { Text("Create ($n)") }
+                }
+                Text(
+                    "Orange = door, blue = window, dashed = open side. Tap a room or an opening to correct it; pinch to zoom.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                Box(
+                    Modifier.fillMaxWidth().weight(1.15f).clipToBounds().background(Color(0xFFF1F3F5))
+                        .onSizeChanged { canvas = it }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, p, z, _ ->
+                                zoom = (zoom * z).coerceIn(1f, 6f)
+                                pan = if (zoom == 1f) Offset.Zero else pan + p
+                            }
+                        }
+                        .pointerInput(edits) { detectTapGestures { onTap(it) } },
+                ) {
+                    Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }) {
+                        val (f, left, top) = fit()
+                        fun at(x: Float, y: Float) = Offset(left + x * f, top + y * f)
+                        image?.let { img ->
+                            drawImage(img, dstOffset = androidx.compose.ui.unit.IntOffset(left.roundToInt(), top.roundToInt()),
+                                dstSize = IntSize((imageW * f).roundToInt(), (imageH * f).roundToInt()), alpha = 0.85f)
+                        }
+                        val px = 1f / zoom
+                        val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            textSize = 11.dp.toPx() * px; isFakeBoldText = true
+                        }
+                        edits.forEachIndexed { i, r ->
+                            val b = box(r) ?: return@forEachIndexed
+                            val tl = at(b[0], b[1]); val br = at(b[2], b[3])
+                            val selected = i == selRoom
+                            val roomColor = if (!r.include) Color(0xFF868E96) else Color(0xFF7048E8)
+                            if (selected) drawRect(Color(0x22D6336C), tl, Size(br.x - tl.x, br.y - tl.y))
+                            val corners = mapOf(
+                                "top" to (tl to Offset(br.x, tl.y)), "right" to (Offset(br.x, tl.y) to br),
+                                "bottom" to (Offset(tl.x, br.y) to br), "left" to (tl to Offset(tl.x, br.y)),
+                            )
+                            for ((side, seg) in corners) {
+                                val open = side in r.open
+                                drawLine(
+                                    if (open) Color(0xFF868E96) else roomColor, seg.first, seg.second,
+                                    strokeWidth = (if (selected) 3.dp.toPx() else 1.6.dp.toPx()) * px,
+                                    pathEffect = if (open) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx() * px, 5.dp.toPx() * px)) else null,
+                                )
+                            }
+                            for (o in r.openings) {
+                                if (o.side in r.open) continue
+                                val (a0, e0) = segment(r, b, o)
+                                val a = at(a0.x, a0.y); val e = at(e0.x, e0.y)
+                                val hot = o === selOpening
+                                val c = if (o.isDoor) Color(0xFFE8590C) else Color(0xFF1C7ED6)
+                                drawLine(c, a, e, strokeWidth = (if (hot) 7.dp.toPx() else 5.dp.toPx()) * px)
+                                if (o.isDoor) {
+                                    val rad = hypot(e.x - a.x, e.y - a.y)
+                                    val start = when (o.side) { "top" -> 0f; "bottom" -> 270f; "left" -> 0f; else -> 90f }
+                                    drawArc(c, start, 90f, false, Offset(a.x - rad, a.y - rad), Size(rad * 2, rad * 2),
+                                        style = Stroke(1.5.dp.toPx() * px))
+                                }
+                            }
+                            text.color = if (selected) android.graphics.Color.parseColor("#D6336C") else android.graphics.Color.parseColor("#5F3DC4")
+                            drawContext.canvas.nativeCanvas.drawText(r.name, tl.x + 3.dp.toPx() * px, tl.y + 13.dp.toPx() * px, text)
+                        }
+                    }
+                }
+                HorizontalDivider()
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    edits.forEachIndexed { i, r ->
+                        FilterChip(selected = i == selRoom, onClick = { selRoom = i; selOpening = null },
+                            label = { Text((if (r.include) "" else "✕ ") + r.name.ifBlank { "Room" }) })
+                    }
+                }
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                    val r = edits.getOrNull(selRoom)
+                    if (r == null) {
+                        Text("Tap a room on the plan (or a chip above) to check its size, walls, doors and windows.",
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp))
+                        return@Column
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(r.include, { r.include = it })
+                        OutlinedTextField(r.name, { r.name = it }, singleLine = true, label = { Text("Room") }, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumField(r.length, feet, "Length ↔ ($unit)", r to "L", Modifier.weight(1f)) { r.length = it }
+                        NumField(r.width, feet, "Width ↕ ($unit)", r to "W", Modifier.weight(1f)) { r.width = it }
+                    }
+                    if (r.original.printed.isNotBlank()) {
+                        Text("Printed on the plan: ${r.original.printed}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("Walls (A top, B right, C bottom, D left on the plan)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (s in SIDES) {
+                            val open = s in r.open
+                            FilterChip(selected = !open, onClick = { r.open = if (open) r.open - s else r.open + s },
+                                label = { Text("${letter(s)} ${if (open) "open" else "wall"}") })
+                        }
+                    }
+                    Text("Doors and windows", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                    for (o in r.openings.toList()) {
+                        val hot = o === selOpening
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                                .background(if (hot) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
+                                .padding(4.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = o.isDoor, onClick = { o.type = "door"; selOpening = o }, label = { Text("Door") })
+                                FilterChip(selected = !o.isDoor, onClick = { o.type = "window"; selOpening = o }, label = { Text("Window") })
+                                OutlinedButton(onClick = {
+                                    o.side = SIDES[(SIDES.indexOf(o.side) + 1) % 4]
+                                    o.offset = o.offset.coerceIn(0f, max(0f, r.sideLength(o.side) - o.width))
+                                    selOpening = o
+                                }) { Text("Wall ${letter(o.side)}") }
+                                IconButton(onClick = { r.openings.remove(o); if (hot) selOpening = null }) { Icon(Icons.Filled.Delete, "Remove") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NumField(o.offset, feet, "From corner ($unit)", o to "o", Modifier.weight(1f)) { o.offset = it; selOpening = o }
+                                NumField(o.width, feet, "Width ($unit)", o to "w", Modifier.weight(1f)) { o.width = it; selOpening = o }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+                        OutlinedButton(onClick = {
+                            val s = SIDES.firstOrNull { it !in r.open } ?: "top"
+                            val o = EditOpening("door", s, 0f, min(900f, r.sideLength(s)))
+                            r.openings.add(o); selOpening = o
+                        }) { Text("+ Door") }
+                        OutlinedButton(onClick = {
+                            val s = SIDES.firstOrNull { it !in r.open } ?: "top"
+                            val w = min(1200f, r.sideLength(s))
+                            val o = EditOpening("window", s, max(0f, (r.sideLength(s) - w) / 2), w)
+                            r.openings.add(o); selOpening = o
+                        }) { Text("+ Window") }
+                    }
+                    Text("\"From corner\" is measured from the left end of walls A / C and the top end of walls B / D, as seen on the plan.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 16.dp))
+                }
+            }
+        }
+    }
+}

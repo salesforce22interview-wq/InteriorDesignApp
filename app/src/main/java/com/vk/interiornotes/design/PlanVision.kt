@@ -13,56 +13,103 @@ import kotlin.math.roundToInt
  */
 object PlanVision {
 
-    /** [dark]: wall-dark pixels; [ink]: any drawn line, including the lighter grey of door arcs. */
+    /**
+     * [dark]: wall-dark pixels; [ink]: any drawn line, including the lighter grey of door arcs. Walls drawn as two
+     * thin parallel lines are closed into one solid band (across the wall only) before the thickness checks.
+     */
     class Mask(val w: Int, val h: Int, val dark: BooleanArray, val ink: BooleanArray = dark) {
         val minT = max(3, (max(w, h) * 0.0025f).roundToInt())
         val maxT = max(minT + 2, (max(w, h) * 0.035f).roundToInt())
-        private val hRun = IntArray(w * h)
-        private val vRun = IntArray(w * h)
+        private val gapMax = max(4, (max(w, h) * 0.006f).roundToInt())
 
-        init {
-            for (y in 0 until h) {
-                var x = 0
-                while (x < w) {
-                    if (!dark[y * w + x]) { x++; continue }
-                    var e = x
-                    while (e < w && dark[y * w + e]) e++
-                    for (i in x until e) hRun[y * w + i] = e - x
-                    x = e
+        /** Dark closed along rows (joins the two lines of a vertical wall), with its run lengths. */
+        private val rowsClosed = close(horizontal = true)
+        private val rcH = runs(rowsClosed, horizontal = true)
+        private val rcV = runs(rowsClosed, horizontal = false)
+        private val colsClosed = close(horizontal = false)
+        private val ccH = runs(colsClosed, horizontal = true)
+        private val ccV = runs(colsClosed, horizontal = false)
+
+        private fun close(horizontal: Boolean): BooleanArray {
+            val out = dark.copyOf()
+            val (outer, inner) = if (horizontal) h to w else w to h
+            for (o in 0 until outer) {
+                var lastDark = -1
+                for (i in 0 until inner) {
+                    val idx = if (horizontal) o * w + i else i * w + o
+                    if (!dark[idx]) continue
+                    if (lastDark >= 0 && i - lastDark - 1 in 1..gapMax) {
+                        for (k in lastDark + 1 until i) out[if (horizontal) o * w + k else k * w + o] = true
+                    }
+                    lastDark = i
                 }
             }
-            for (x in 0 until w) {
-                var y = 0
-                while (y < h) {
-                    if (!dark[y * w + x]) { y++; continue }
-                    var e = y
-                    while (e < h && dark[e * w + x]) e++
-                    for (i in y until e) vRun[i * w + x] = e - y
-                    y = e
+            return out
+        }
+
+        private fun runs(m: BooleanArray, horizontal: Boolean): ShortArray {
+            val r = ShortArray(w * h)
+            val (outer, inner) = if (horizontal) h to w else w to h
+            for (o in 0 until outer) {
+                var i = 0
+                while (i < inner) {
+                    fun idx(k: Int) = if (horizontal) o * w + k else k * w + o
+                    if (!m[idx(i)]) { i++; continue }
+                    var e = i
+                    while (e < inner && m[idx(e)]) e++
+                    val len = min(e - i, Short.MAX_VALUE.toInt()).toShort()
+                    for (k in i until e) r[idx(k)] = len
+                    i = e
                 }
             }
+            return r
         }
 
         /** Part of a vertical wall: wall-thick across, and long downwards (not a text stroke). */
         fun vWall(x: Int, y: Int): Boolean {
             if (x !in 0 until w || y !in 0 until h) return false
             val i = y * w + x
-            return hRun[i] in minT..maxT && vRun[i] >= minT * 3
+            return rowsClosed[i] && rcH[i] in minT..maxT && rcV[i] >= minT * 3
         }
 
         fun hWall(x: Int, y: Int): Boolean {
             if (x !in 0 until w || y !in 0 until h) return false
             val i = y * w + x
-            return vRun[i] in minT..maxT && hRun[i] >= minT * 3
+            return colsClosed[i] && ccV[i] in minT..maxT && ccH[i] >= minT * 3
         }
 
         companion object {
+            /** Thresholds follow the image: a photo of a printout is greyer than a digital brochure. */
             fun fromArgb(w: Int, h: Int, argb: IntArray): Mask {
-                val lum = FloatArray(w * h) {
+                val lum = IntArray(w * h) {
                     val c = argb[it]
-                    0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+                    (0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)).toInt().coerceIn(0, 255)
                 }
-                return Mask(w, h, BooleanArray(w * h) { lum[it] < 110f }, BooleanArray(w * h) { lum[it] < 175f })
+                val t = otsu(lum)
+                val darkT = (t - 25).coerceIn(80, 140)
+                val inkT = (t + 5).coerceIn(130, 200)
+                return Mask(w, h, BooleanArray(w * h) { lum[it] < darkT }, BooleanArray(w * h) { lum[it] < inkT })
+            }
+
+            fun otsu(lum: IntArray): Int {
+                val hist = IntArray(256)
+                for (v in lum) hist[v]++
+                val total = lum.size.toDouble()
+                var sum = 0.0
+                for (i in 0..255) sum += i * hist[i].toDouble()
+                var sumB = 0.0; var wB = 0.0; var best = 0.0; var t = 128
+                for (i in 0..255) {
+                    wB += hist[i]
+                    if (wB == 0.0) continue
+                    val wF = total - wB
+                    if (wF == 0.0) break
+                    sumB += i * hist[i].toDouble()
+                    val mB = sumB / wB
+                    val mF = (sum - sumB) / wF
+                    val between = wB * wF * (mB - mF) * (mB - mF)
+                    if (between > best) { best = between; t = i }
+                }
+                return t
             }
         }
     }

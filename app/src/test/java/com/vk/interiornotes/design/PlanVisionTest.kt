@@ -116,6 +116,54 @@ class PlanVisionTest {
         assertEquals(setOf(Wall.RIGHT), FloorPlan.openWalls(FloorPlan.refine(FloorPlan.Result(listOf(asked)), m, 1000f, 800f).rooms.single()))
     }
 
+    @Test fun sidewaysPlanIsTurnedUpright() {
+        val r = FloorPlan.Room(
+            name = "Kitchen", widthMm = 2000f, depthMm = 3000f, box = listOf(100f, 200f, 400f, 300f), openSides = listOf("left"),
+            openings = listOf(FloorPlan.PlanOpening(type = "door", side = "right", offsetMm = 500f, widthMm = 900f)),
+        )
+        val turned = FloorPlan.rotate(FloorPlan.Result(listOf(r), 90), 90)
+        val t = turned.rooms.single()
+        assertEquals(0, turned.rotation)
+        assertEquals(listOf(200f, 600f, 300f, 900f), t.box)
+        assertEquals(3000f, t.widthMm, 0.1f)
+        assertEquals(2000f, t.depthMm, 0.1f)
+        assertEquals(listOf("top"), t.openSides)
+        val d = t.openings.single()
+        assertEquals("bottom", d.side)
+        assertEquals(3000f - 500f - 900f, d.offsetMm, 0.1f)
+        assertEquals(r, FloorPlan.rotate(FloorPlan.Result(listOf(r)), 360).rooms.single())
+        assertEquals(90, FloorPlan.parse("""{"rotation":"90","rooms":[{"name":"A"}]}""").rotation)
+        assertEquals(270, FloorPlan.parse("""{"rotation":-90,"rooms":[]}""").rotation)
+    }
+
+    @Test fun zoomedReadPlacesOpeningsByFraction() {
+        val read = FloorPlan.parseRoomRead(
+            """{"box_2d":[200,100,800,900],"printed":"12'X10'","sides":{
+              "top":{"wall":true,"openings":[{"type":"window","from":0.25,"to":0.75}]},
+              "right":{"wall":"false","openings":[]},
+              "bottom":{"wall":true,"openings":[{"type":"door","from":80,"to":100}]},
+              "left":{"wall":true}}}""",
+        )!!
+        assertEquals(false, read.sides.getValue("right").wall)
+        assertEquals(0.8f, read.sides.getValue("bottom").openings.single().from, 0.001f)
+
+        val room = FloorPlan.Room(name = "M.Bed", box = n(100f, 100f, 420f, 400f), widthMm = 3000f, depthMm = 3000f)
+        val crop = floatArrayOf(60f, 60f, 460f, 460f)
+        val m = FloorPlan.mergeRoomRead(room, read, crop, 1000f, 800f, null)
+        assertEquals(12 * 304.8f, m.widthMm, 1f)
+        assertEquals(10 * 304.8f, m.depthMm, 1f)
+        assertEquals(listOf("right"), m.openSides)
+        val window = m.openings.first { it.type == "window" }
+        assertEquals("top", window.side)
+        assertEquals(0.25f * 12 * 304.8f, window.offsetMm, 1f)
+        assertEquals(0.5f * 12 * 304.8f, window.widthMm, 1f)
+        val door = m.openings.first { it.type == "door" }
+        assertEquals("bottom", door.side)
+        assertEquals(0.8f * 12 * 304.8f, door.offsetMm, 1f)
+        assertEquals(140f / 800f * 1000f, m.box[0], 1f)
+        assertEquals(100f, m.box[1], 1f)
+    }
+
     @Test fun printedSizeFollowsTheDrawnShape() {
         val room = FloorPlan.Room(name = "Bedroom", printed = "10'0\" X 13'0\"", box = n(100f, 100f, 420f, 400f))
         val r = FloorPlan.refine(FloorPlan.Result(listOf(room)), null, 1000f, 800f).rooms.single()

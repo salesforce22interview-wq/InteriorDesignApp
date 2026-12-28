@@ -52,14 +52,17 @@ object FloorPlan {
         val openSides: List<String> = emptyList(),
     )
 
+    /** [rotation]: degrees the image must be turned clockwise so the room labels read upright. */
     @Serializable
-    data class Result(val rooms: List<Room> = emptyList())
+    data class Result(val rooms: List<Room> = emptyList(), val rotation: Int = 0)
 
     val PROMPT = """
 This image is an apartment or house floor plan: a builder / gated-community brochure (furnished, coloured, room
-labels like BEDROOM 10'8" X 10'0"), a CAD drawing (black walls with dimension chains), a screenshot or a hand sketch.
+labels like BEDROOM 10'8" X 10'0"), a CAD drawing or its printout / photo, a screenshot or a hand sketch. It may be
+turned sideways or upside down.
 How to read it:
-- Walls are the thick dark (or hatched) lines. Thin lines are furniture, tiles, fixtures or dimension lines.
+- Walls are thick dark (or hatched) lines, or two thin parallel lines with a blank strip between them. Coloured
+  squares on the walls are columns. Single thin lines are furniture, tiles, fixtures or dimension lines.
 - A door is a gap in a wall, usually with a straight leaf line from the hinge and a quarter-circle swing arc
   drawn inside the room it opens into; labels D, D1, MD (main door), FD. Sliding doors are offset thin lines.
 - A window is a run of 2-3 thin parallel lines across the wall thickness; labels W, W1. V = ventilator (small high
@@ -96,9 +99,169 @@ List every room or space. For each room return:
 
 Convert sizes carefully: 12'6" = 12.5 ft = 3810 mm (1 ft = 304.8 mm, 1 in = 25.4 mm); metres x 1000.
 Skip the outer boundary, staircase, lift and ducts unless they are labelled as rooms.
+All positions and sides are as the image is now, even when it is turned.
 
-Reply only with JSON: {"rooms":[...]}
+Also return rotation: 0, 90, 180 or 270, the degrees the image must be turned clockwise for the room labels to
+read upright (0 when they already do).
+
+Reply only with JSON: {"rotation":0,"rooms":[...]}
 """.trimIndent()
+
+    /** Second pass: one room, zoomed in, outlined in magenta on the crop. */
+    fun roomPrompt(r: Room): String = """
+This is a zoomed-in part of a floor plan. The room "${r.name}"${if (r.printed.isNotBlank()) " (printed size ${r.printed})" else ""} is
+outlined with a thin MAGENTA rectangle. Parts of the neighbouring rooms are visible; describe only the outlined room.
+How to read it:
+- Walls are thick dark (or hatched) lines, or two thin parallel lines with a blank strip between them. Coloured
+  squares are columns (still wall).
+- A door is a gap in a wall with a quarter-circle swing arc (or offset sliding leaves). The gap is on the wall the
+  arc sweeps across; the open leaf stands at right angles to it. Next to a corner, the leaf lies alongside the
+  OTHER wall of the corner: that wall does not have the door.
+- A window has no arc: 2-3 thin parallel lines (often lighter or blue) running inside the wall thickness. A
+  ventilator is a short window, mostly in toilets and kitchens.
+
+Return:
+- box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 on THIS image: the room's floor up to the inner faces of
+  its walls (the magenta rectangle is only a first guess; correct it).
+- printed: the room's size text as printed, if visible.
+- sides: for "top", "right", "bottom" and "left" of the room (as seen on this image):
+  - wall: false only when that side has no wall at all and opens straight into the next space; otherwise true
+  - openings: every door, sliding door, window and ventilator in that side's wall, each as
+    {"type": "door" | "sliding door" | "window" | "ventilator", "from": 0-1, "to": 0-1}
+    where from / to are where the opening starts and ends along that side of box_2d: 0 = the left end (top and
+    bottom sides) or the top end (left and right sides), 1 = the other end.
+
+Reply only with JSON: {"box_2d":[...],"printed":"...","sides":{"top":{"wall":true,"openings":[]},"right":{...},"bottom":{...},"left":{...}}}
+""".trimIndent()
+
+    /** The second pass's answer for one room: [box] on the crop (0-1000), and per side its wall and openings. */
+    data class RoomRead(val box: List<Float>, val printed: String, val sides: Map<String, SideRead>)
+    data class SideRead(val wall: Boolean, val openings: List<FracOpening>)
+    data class FracOpening(val type: String, val from: Float, val to: Float)
+
+    private val sideNames = listOf("top", "right", "bottom", "left")
+
+    fun parseRoomRead(answer: String): RoomRead? {
+        val start = answer.indexOf('{')
+        if (start < 0) return null
+        val text = answer.substring(start)
+        val root = (runCatching { json.parseToJsonElement(text) }.getOrNull() ?: closeTruncated(text)) as? JsonObject ?: return null
+        val sidesEl = root["sides"] as? JsonObject
+        val sides = sideNames.associateWith { s ->
+            val o = (sidesEl?.get(s) ?: root[s]) as? JsonObject ?: return@associateWith SideRead(true, emptyList())
+            SideRead(
+                wall = !o.str("wall").equals("false", true),
+                openings = (o["openings"] as? JsonArray).orEmpty().mapNotNull { e ->
+                    val p = e as? JsonObject ?: return@mapNotNull null
+                    fun frac(k: String): Float {
+                        val v = p.num(k)
+                        return if (v > 1.5f) v / 100f else v
+                    }
+                    val a = frac("from").coerceIn(0f, 1f)
+                    val b = frac("to").coerceIn(0f, 1f)
+                    if (abs(b - a) < 0.02f) null else FracOpening(p.str("type"), min(a, b), max(a, b))
+                },
+            )
+        }
+        return RoomRead(root.box("box_2d", "box"), root.str("printed"), sides)
+    }
+
+    /** [printed] sizes put on the horizontal / vertical axes of a [bw] x [bh] box: the drawn shape decides. */
+    fun assignSizes(a: Float, c: Float, bw: Float, bh: Float): Pair<Float, Float> {
+        if (bw <= 0f || bh <= 0f) return a to c
+        val drawn = ln(bw / bh)
+        val asPrinted = abs(ln(a / c) - drawn)
+        val swapped = abs(ln(c / a) - drawn)
+        return if (asPrinted <= swapped + 0.06f) a to c else c to a
+    }
+
+    /**
+     * Applies a room's zoomed read ([read], on the crop [crop] = `[x0, y0, x1, y1]` in image pixels of an
+     * [imageW] x [imageH] image): corrected box, sizes, open sides, and doors / windows at their exact fractions.
+     * A swing arc found on the image makes an opening a door.
+     */
+    fun mergeRoomRead(r: Room, read: RoomRead, crop: FloatArray, imageW: Float, imageH: Float, mask: PlanVision.Mask?): Room {
+        val cw = crop[2] - crop[0]
+        val ch = crop[3] - crop[1]
+        val old = if (r.box.size >= 4) norm(r.box, imageW, imageH) else null
+        var b = if (read.box.size >= 4) norm(read.box, cw, ch).let { floatArrayOf(it[0] + crop[0], it[1] + crop[1], it[2] + crop[0], it[3] + crop[1]) } else old
+        if (b == null || b[2] - b[0] < 2f || b[3] - b[1] < 2f) return r
+        if (old != null && iou(old, b) < 0.4f) b = old
+        val bw = b[2] - b[0]
+        val bh = b[3] - b[1]
+
+        val printed = r.printed.ifBlank { read.printed }
+        val sizes = parsePrinted(printed)?.let { (a, c) -> assignSizes(a, c, bw, bh) }
+            ?: (r.widthMm to r.depthMm).takeIf { it.first > 0f && it.second > 0f }?.let { (a, c) -> assignSizes(a, c, bw, bh) }
+        val (wMm, dMm) = sizes ?: (r.widthMm to r.depthMm)
+
+        val mk = mask?.let { m -> floatArrayOf(b[0] / imageW * m.w, b[1] / imageH * m.h, b[2] / imageW * m.w, b[3] / imageH * m.h) }
+        val open = sideNames.filter { read.sides[it]?.wall == false }
+        val openings = sideNames.filter { it !in open }.flatMap { side ->
+            val horiz = side == "top" || side == "bottom"
+            val lenMm = if (horiz) wMm else dMm
+            read.sides[side]?.openings.orEmpty().map { f ->
+                var type = f.type.ifBlank { "window" }
+                if (mask != null && mk != null && !type.contains("door", true)) {
+                    val lenPx = if (horiz) mk[2] - mk[0] else mk[3] - mk[1]
+                    if (PlanVision.hasSwing(mask, mk, PlanVision.Placed(side, f.from * lenPx, (f.to - f.from) * lenPx))) type = "door"
+                }
+                PlanOpening(type = type, side = side, offsetMm = f.from * lenMm, widthMm = (f.to - f.from) * lenMm)
+            }
+        }
+        return r.copy(
+            printed = printed,
+            widthMm = wMm, depthMm = dMm,
+            box = listOf(b[1] / imageH * 1000f, b[0] / imageW * 1000f, b[3] / imageH * 1000f, b[2] / imageW * 1000f),
+            openSides = open,
+            openings = openings,
+        )
+    }
+
+    private fun iou(a: FloatArray, b: FloatArray): Float {
+        val ix = max(0f, min(a[2], b[2]) - max(a[0], b[0]))
+        val iy = max(0f, min(a[3], b[3]) - max(a[1], b[1]))
+        val inter = ix * iy
+        val union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+        return if (union <= 0f) 0f else inter / union
+    }
+
+    /** The read of an image as it would be after turning it [degrees] clockwise (multiples of 90). */
+    fun rotate(result: Result, degrees: Int): Result {
+        val turns = ((degrees / 90) % 4 + 4) % 4
+        if (turns == 0) return result.copy(rotation = 0)
+        var rooms = result.rooms
+        repeat(turns) { rooms = rooms.map(::rotate90) }
+        return Result(rooms, 0)
+    }
+
+    private fun rotate90(r: Room): Room {
+        fun pt(p: List<Float>) = if (p.size < 2) p else listOf(p[1], 1000f - p[0])
+        fun box(b: List<Float>): List<Float> {
+            if (b.size < 4) return b
+            val a = pt(listOf(b[0], b[1]))
+            val c = pt(listOf(b[2], b[3]))
+            return listOf(min(a[0], c[0]), min(a[1], c[1]), max(a[0], c[0]), max(a[1], c[1]))
+        }
+        val next = mapOf("top" to "right", "right" to "bottom", "bottom" to "left", "left" to "top")
+        val newWidth = r.depthMm
+        val newDepth = r.widthMm
+        return r.copy(
+            widthMm = newWidth, depthMm = newDepth,
+            box = box(r.box),
+            openSides = r.openSides.map { next[it] ?: it },
+            openings = r.openings.map { o ->
+                val side = next[o.side] ?: o.side
+                val flip = o.side == "right" || o.side == "left"
+                val wl = if (side == "top" || side == "bottom") newWidth else newDepth
+                o.copy(
+                    side = side,
+                    offsetMm = if (flip && wl > 0f) max(0f, wl - o.offsetMm - o.widthMm) else o.offsetMm,
+                    box = box(o.box), hinge = pt(o.hinge), latch = pt(o.latch),
+                )
+            },
+        )
+    }
 
     /** The two sizes in a printed room size like 10'8" X 10'0", 10'-8"x10', 3.25 x 3.05 m or 3250 x 3050, in mm. */
     fun parsePrinted(printed: String): Pair<Float, Float>? {
@@ -148,10 +311,7 @@ Reply only with JSON: {"rooms":[...]}
             val bh = b[3] - b[1]
             if (bw <= 0f || bh <= 0f) return@mapIndexed r
             val (a, c) = parsePrinted(r.printed) ?: (r.widthMm to r.depthMm).takeIf { it.first > 0f && it.second > 0f } ?: return@mapIndexed r
-            val drawn = ln(bw / bh)
-            val asPrinted = abs(ln(a / c) - drawn)
-            val swapped = abs(ln(c / a) - drawn)
-            val (w, d) = if (asPrinted <= swapped + 0.06f) a to c else c to a
+            val (w, d) = assignSizes(a, c, bw, bh)
             r.copy(widthMm = w, depthMm = d)
         }
         val scales = sized.mapIndexedNotNull { i, r ->
@@ -195,7 +355,7 @@ Reply only with JSON: {"rooms":[...]}
                 box = listOf(b[1] / mh * 1000f, b[0] / mw * 1000f, b[3] / mh * 1000f, b[2] / mw * 1000f),
             )
         }
-        return Result(rooms)
+        return Result(rooms, result.rotation)
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
@@ -216,7 +376,8 @@ Reply only with JSON: {"rooms":[...]}
             is JsonObject -> root["rooms"] as? JsonArray ?: root.values.firstOrNull { it is JsonArray } as? JsonArray
             else -> null
         } ?: return Result()
-        return Result(list.mapNotNull { (it as? JsonObject)?.let(::room) })
+        val rotation = ((root as? JsonObject)?.num("rotation")?.roundToInt() ?: 0).let { ((it / 90) % 4 + 4) % 4 * 90 }
+        return Result(list.mapNotNull { (it as? JsonObject)?.let(::room) }, rotation)
     }
 
     private fun closeTruncated(t: String): JsonElement? {

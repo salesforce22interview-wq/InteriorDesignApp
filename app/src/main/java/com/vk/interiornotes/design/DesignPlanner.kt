@@ -70,6 +70,7 @@ object DesignPlanner {
         FurnitureKind.POOJA_UNIT, FurnitureKind.POOJA_THALI, FurnitureKind.POOJA_BELL, FurnitureKind.BOOKSHELF -> Wall.RIGHT
         FurnitureKind.CROCKERY -> Wall.LEFT
         FurnitureKind.TV_UNIT, FurnitureKind.SHOE_RACK -> Wall.FRONT
+        FurnitureKind.CUSTOM -> Wall.BACK
     }
 
     private fun offsetFor(wall: Wall, wallLen: Float, length: Float, position: String?, fallback: Float): Float {

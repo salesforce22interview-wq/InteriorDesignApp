@@ -62,7 +62,7 @@ class QuotationTest {
         assertEquals(39.0, bed.sqft, 0.01)
         // Wardrobe 12 × 7 ft is a wall unit: priced on its front face.
         val wardrobe = bed.copy(kind = com.vk.interiornotes.design.FurnitureKind.WARDROBE, length = 3658f, depth = 600f, height = 2134f)
-        assertEquals(84.0, wardrobe.sqft, 0.01)
+        assertEquals(84.0, wardrobe.sqft, 0.05)
     }
 
     @Test

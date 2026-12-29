@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import com.vk.interiornotes.MainActivity
 import com.vk.interiornotes.R
 import com.vk.interiornotes.data.ProjectTask
+import kotlinx.coroutines.launch
 
 /** Schedules and cancels local notifications for project task deadlines. */
 object TaskReminder {
@@ -84,6 +85,24 @@ object TaskReminder {
             .setContentIntent(open)
             .build()
         runCatching { nm.notify(id, notif) }
+    }
+}
+
+/** Android drops scheduled alarms on reboot (and on app update), so every pending task reminder is re-armed. */
+class RescheduleRemindersReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext as? com.vk.interiornotes.InteriorApp ?: return
+        val pending = goAsync()
+        app.container.appScope.launch {
+            try {
+                for (p in app.container.repository.listAllProjects()) {
+                    val tasks = com.vk.interiornotes.data.ProjectExecution.tasks(p.tasks)
+                    if (tasks.isNotEmpty()) TaskReminder.sync(context, p.name, tasks)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 }
 

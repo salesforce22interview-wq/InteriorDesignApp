@@ -1,5 +1,7 @@
 package com.vk.interiornotes.util
 
+import com.vk.interiornotes.data.QuoteExtra
+import com.vk.interiornotes.data.QuoteSetup
 import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.design.FurnitureKind
 import com.vk.interiornotes.design.RoomDesign
@@ -25,6 +27,8 @@ data class EstimateLine(
     val sqft: Double,
     val rate: Double,
     val qty: Int = 0,
+    /** The studio rate-card rate, before any project-specific rate replaced [rate]. */
+    val cardRate: Double = rate,
 ) {
     val perUnit: Boolean get() = qty > 0
     val amount: Double get() = if (perUnit) qty * rate else sqft * rate
@@ -33,10 +37,12 @@ data class EstimateLine(
     val qtyLong: String get() = if (perUnit) "$qty nos" else "%.1f sq.ft".format(sqft)
 }
 
-data class Estimate(val lines: List<EstimateLine>, val currency: String) {
-    val total: Double get() = lines.sumOf { it.amount }
+data class Estimate(val lines: List<EstimateLine>, val currency: String, val extras: List<QuoteExtra> = emptyList()) {
+    val linesTotal: Double get() = lines.sumOf { it.amount }
+    val extrasTotal: Double get() = extras.sumOf { it.amount }
+    val total: Double get() = linesTotal + extrasTotal
     val totalSqft: Double get() = lines.filterNot { it.perUnit }.sumOf { it.sqft }
-    val isEmpty: Boolean get() = lines.isEmpty()
+    val isEmpty: Boolean get() = lines.isEmpty() && extras.isEmpty()
     fun money(v: Double): String = currency + moneyFormat.format(Math.round(v))
 
     /** Subtotal after discount, plus GST; the figure printed as "Grand Total" on the quotation. */
@@ -90,7 +96,9 @@ object Estimator {
             }
             lines += mergePieces(roomLines)
         }
-        return Estimate(lines, prefs.currency)
+        val setup = QuoteSetup.parse(repo.getProject(projectId)?.quoteSetup.orEmpty())
+        val priced = lines.map { l -> setup.rateFor(l.room, l.label)?.let { l.copy(rate = it, cardRate = l.rate) } ?: l }
+        return Estimate(priced, prefs.currency, setup.extras.filter { it.name.isNotBlank() })
     }
 
     /** Collapses identical per-piece lines in one room into "3 × Side Table". */

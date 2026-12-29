@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Payments
 import com.vk.interiornotes.data.ProjectExecution
 import com.vk.interiornotes.data.ProjectMoney
+import com.vk.interiornotes.data.QuoteSetup
 import com.vk.interiornotes.data.QuoteVersion
 import com.vk.interiornotes.data.SITE_CHECKLIST
 import com.vk.interiornotes.design.RoomDesign
@@ -141,6 +142,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showQuotes by remember { mutableStateOf(false) }
     var showCutList by remember { mutableStateOf(false) }
     var showSnags by remember { mutableStateOf(false) }
+    var showQuoteItems by remember { mutableStateOf(false) }
     var showTasks by remember { mutableStateOf(false) }
     var ratesVersion by remember { mutableIntStateOf(0) }
     val estimate by produceState<Estimate?>(null, project?.updatedAt, ratesVersion) {
@@ -226,8 +228,13 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                     ) { showSignature = true }
                     ToolCard(
                         Icons.Default.PictureAsPdf, "Quotation PDF",
-                        "GST & milestones",
+                        "Room-wise table + 3D",
                     ) { showQuotation = true }
+                    val extraCount = QuoteSetup.parse(p.quoteSetup).extras.size
+                    ToolCard(
+                        Icons.Default.Build, "Hardware & extras",
+                        if (extraCount == 0) "Add items" else "$extraCount item${if (extraCount == 1) "" else "s"}",
+                    ) { showQuoteItems = true }
                     ToolCard(
                         Icons.Default.Checklist, "Execution stage",
                         p.executionStage.label,
@@ -385,6 +392,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             initialTerms = current.quoteTerms,
             estimate = estimate,
             onDismiss = { showQuotation = false },
+            onEditItems = { showQuoteItems = true },
             onExport = { disc, gst, pay, terms ->
                 showQuotation = false
                 exporting = true
@@ -443,6 +451,21 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             cut = cut,
             onShare = { cut?.let { ProjectSummary.shareText(context, it.toText(current.name)) } },
             onDismiss = { showCutList = false },
+        )
+    }
+    if (showQuoteItems && current != null) {
+        QuoteItemsDialog(
+            initial = QuoteSetup.parse(current.quoteSetup),
+            lines = estimate?.lines.orEmpty(),
+            roomNames = areas.orEmpty().map { it.name },
+            currency = container.prefs.currency,
+            onDismiss = { showQuoteItems = false },
+            onSave = { setup ->
+                showQuoteItems = false
+                scope.launch {
+                    repo.getProject(projectId)?.let { repo.saveProject(it.copy(quoteSetup = QuoteSetup.encode(setup))) }
+                }
+            },
         )
     }
     if (showSnags && current != null) {

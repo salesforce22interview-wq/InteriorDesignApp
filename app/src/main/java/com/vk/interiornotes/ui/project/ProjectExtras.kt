@@ -210,6 +210,17 @@ fun EstimateDialog(estimate: Estimate?, onDismiss: () -> Unit, onEditRates: () -
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     else -> {
+                        estimate.extras.forEach { x ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${x.section} – ${x.name}", style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(if (x.isLumpSum) "Lump sum" else "${x.qtyText} × ${estimate.money(x.rate)}",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(estimate.money(x.amount), fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                         estimate.lines.forEach { l ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -517,6 +528,7 @@ fun QuotationDialog(
     initialTerms: String,
     estimate: Estimate?,
     onDismiss: () -> Unit,
+    onEditItems: () -> Unit,
     onExport: (Double, Double, String, String) -> Unit,
 ) {
     var discount by remember { mutableStateOf(if (initialDiscount == 0.0) "" else initialDiscount.toString()) }
@@ -545,6 +557,10 @@ fun QuotationDialog(
                 } else {
                     Text("Set rates and measure labelled shapes to populate line items.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val extrasCount = estimate?.extras?.size ?: 0
+                androidx.compose.material3.OutlinedButton(onClick = onEditItems, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (extrasCount == 0) "Add hardware / other items & project rates" else "Hardware & other items ($extrasCount) • project rates")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -576,11 +592,16 @@ fun QuotationDialog(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("One term per line; each is numbered on the PDF.", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { terms = com.vk.interiornotes.data.STANDARD_QUOTE_TERMS }) { Text("Use standard terms") }
+                }
                 OutlinedTextField(
                     value = terms,
                     onValueChange = { terms = it },
                     label = { Text("Terms & conditions") },
-                    minLines = 2,
+                    minLines = 3,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth(),
                 )

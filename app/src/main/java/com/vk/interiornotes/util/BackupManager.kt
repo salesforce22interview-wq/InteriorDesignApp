@@ -78,6 +78,7 @@ class BackupManager(
         val quoteVersions: String = "",
         val snags: String = "",
         val tasks: String = "",
+        val quoteSetup: String = "",
         val createdAt: Long = System.currentTimeMillis(),
         val updatedAt: Long = System.currentTimeMillis(),
         val areas: List<AreaDto> = emptyList(),
@@ -164,7 +165,7 @@ class BackupManager(
                 status = p.status, stage = p.stage, discountPct = p.discountPct, gstPct = p.gstPct,
                 paymentTerms = p.paymentTerms, quoteTerms = p.quoteTerms,
                 payments = p.payments, quoteVersions = p.quoteVersions,
-                snags = p.snags, tasks = p.tasks,
+                snags = p.snags, tasks = p.tasks, quoteSetup = p.quoteSetup,
                 createdAt = p.createdAt, updatedAt = p.updatedAt, areas = areas,
             )
         }
@@ -292,7 +293,7 @@ class BackupManager(
                             s.copy(photoPath = s.photoPath?.let { File(photosDir, File(it).name).takeIf { f -> f.exists() }?.absolutePath })
                         },
                     ),
-                    tasks = p.tasks,
+                    tasks = p.tasks, quoteSetup = p.quoteSetup,
                     createdAt = p.createdAt, updatedAt = p.updatedAt,
                 )
             )

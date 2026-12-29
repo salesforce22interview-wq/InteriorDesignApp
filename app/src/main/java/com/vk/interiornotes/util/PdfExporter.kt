@@ -106,85 +106,13 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         val version = (previous.maxOfOrNull { it.number } ?: 0) + 1
         val brand = BrandingPainter(prefs.branding, 1f)
         val doc = PdfDocument()
-        val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
-        val c = page.canvas
-
-        var y = brand.drawHeader(c, margin, margin - 8f, pageW - 2 * margin) + 22f
-        c.drawText(if (version > 1) "QUOTATION (Rev. $version)" else "QUOTATION", margin, y, bigTitlePaint)
-        val dateStr = "Date: " + dateFmt.format(Date())
-        c.drawText(dateStr, pageW - margin - mutedPaint.measureText(dateStr), y, mutedPaint)
-        y += 16f
-        c.drawText(project.name, margin, y, headPaint)
-        y += 12f
-        val clientLine = listOf(project.clientName, project.phone, project.site).filter { it.isNotBlank() }.joinToString("  •  ")
-        if (clientLine.isNotBlank()) { c.drawText(clientLine, margin, y, mutedPaint); y += 12f }
-        c.drawLine(margin, y, pageW - margin, y, linePaint)
-        y += 18f
-
-        val cols = floatArrayOf(margin, margin + 150f, margin + 300f, margin + 370f, pageW - margin)
-        listOf("Room", "Item", "Qty", "Rate").forEachIndexed { i, h -> c.drawText(h, cols[i], y, headPaint) }
-        val amtH = "Amount"
-        c.drawText(amtH, cols[4] - headPaint.measureText(amtH), y, headPaint)
-        y += 5f
-        c.drawLine(margin, y, pageW - margin, y, linePaint)
-        y += 14f
-
-        val tableBottom = pageH - margin - footerSpace - 230f
-        if (estimate.isEmpty) {
-            c.drawText("No priced items yet. Set your rate card and measure labelled shapes.", margin, y, mutedPaint)
-            y += 18f
-        } else {
-            for (line in estimate.lines) {
-                if (y > tableBottom) { c.drawText("… (more items)", margin, y, mutedPaint); y += 14f; break }
-                c.drawText(ellipsize(line.room, bodyPaint, 145f), cols[0], y, bodyPaint)
-                c.drawText(ellipsize(line.label, bodyPaint, 145f), cols[1], y, bodyPaint)
-                c.drawText(line.qtyText, cols[2], y, bodyPaint)
-                c.drawText(estimate.money(line.rate), cols[3], y, bodyPaint)
-                val amt = estimate.money(line.amount)
-                c.drawText(amt, cols[4] - bodyPaint.measureText(amt), y, bodyPaint)
-                y += 15f
-            }
-        }
-
-        c.drawLine(margin, y - 4f, pageW - margin, y - 4f, linePaint)
-        y += 12f
-
-        val subtotal = estimate.total
-        val discountAmt = subtotal * (project.discountPct.coerceIn(0.0, 100.0) / 100.0)
-        val afterDiscount = subtotal - discountAmt
-        val gstAmt = afterDiscount * (project.gstPct.coerceIn(0.0, 100.0) / 100.0)
-        val grandTotal = afterDiscount + gstAmt
-
-        fun drawTotalRow(label: String, amount: String, bold: Boolean = false) {
-            val p = if (bold) headPaint else bodyPaint
-            c.drawText(label, margin + 260f, y, p)
-            c.drawText(amount, pageW - margin - p.measureText(amount), y, p)
-            y += if (bold) 18f else 14f
-        }
-
-        drawTotalRow("Subtotal (%.1f sq.ft)".format(estimate.totalSqft), estimate.money(subtotal))
-        if (project.discountPct > 0.0) {
-            drawTotalRow("Discount (${"%.1f".format(project.discountPct).trimEnd('0').trimEnd('.')}%)", "- " + estimate.money(discountAmt))
-        }
-        if (project.gstPct > 0.0) {
-            drawTotalRow("GST (${"%.1f".format(project.gstPct).trimEnd('0').trimEnd('.')}%)", estimate.money(gstAmt))
-        }
-        c.drawLine(margin + 260f, y - 8f, pageW - margin, y - 8f, linePaint)
-        drawTotalRow("Grand Total", estimate.money(grandTotal), bold = true)
-
-        y += 8f
-        if (project.paymentTerms.isNotBlank()) {
-            c.drawText("Payment Schedule", margin, y, headPaint); y += 13f
-            y = drawWrapped(c, project.paymentTerms, margin, y - 9f, pageW - 2 * margin, bodyPaint, maxLines = 3) + 12f
-        }
-        if (project.quoteTerms.isNotBlank()) {
-            c.drawText("Terms & Conditions", margin, y, headPaint); y += 13f
-            y = drawWrapped(c, project.quoteTerms, margin, y - 9f, pageW - 2 * margin, mutedPaint, maxLines = 4) + 12f
-        }
-
-        brand.drawFooter(c, margin, pageH - 18f, pageW - 2 * margin, "Quotation")
-        doc.finishPage(page)
+        val feet = prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
+        val totals = QuotationWriter(doc, brand, feet).write(
+            project, repo.listAreas(projectId), estimate, version, prefs.branding.title,
+        )
         brand.recycle()
+        val subtotal = totals.subtotal
+        val grandTotal = totals.grandTotal
 
         val file = File(exportDir(), "${safeName(project.name)}_quotation_v$version.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
@@ -361,6 +289,16 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 c.drawText(line.qtyText, cols[2], y, bodyPaint)
                 c.drawText(estimate.money(line.rate), cols[3], y, bodyPaint)
                 val amt = estimate.money(line.amount)
+                c.drawText(amt, cols[4] - bodyPaint.measureText(amt), y, bodyPaint)
+                y += 13f
+            }
+            for (x in estimate.extras) {
+                if (y > bottomLimit - 30f) { c.drawText("…", margin, y, bodyPaint); y += 12f; break }
+                c.drawText(ellipsize(x.section, bodyPaint, 145f), cols[0], y, bodyPaint)
+                c.drawText(ellipsize(x.name, bodyPaint, 145f), cols[1], y, bodyPaint)
+                c.drawText(x.qtyText, cols[2], y, bodyPaint)
+                if (!x.isLumpSum) c.drawText(estimate.money(x.rate), cols[3], y, bodyPaint)
+                val amt = estimate.money(x.amount)
                 c.drawText(amt, cols[4] - bodyPaint.measureText(amt), y, bodyPaint)
                 y += 13f
             }

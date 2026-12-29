@@ -57,6 +57,10 @@ object ProjectSummary {
                     .append(it.qtyLong).append(" × ").append(estimate.money(it.rate))
                     .append(" = ").append(estimate.money(it.amount)).append('\n')
             }
+            estimate.extras.forEach {
+                sb.append("• ").append(it.section).append(" – ").append(it.name).append(": ")
+                    .append(it.qtyText).append(" = ").append(estimate.money(it.amount)).append('\n')
+            }
             sb.append("*Total: ").append(estimate.money(estimate.total)).append("* (approx., excl. taxes)\n")
         }
 

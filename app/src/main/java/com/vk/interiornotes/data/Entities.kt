@@ -47,6 +47,8 @@ data class ProjectEntity(
     val snags: String = "",
     /** Project tasks & deadline reminders, as JSON (see [ProjectExecution.tasks]). */
     val tasks: String = "",
+    /** Manual hardware / other quotation items and project-specific rates, as JSON (see [QuoteSetup]). */
+    val quoteSetup: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {

@@ -79,16 +79,18 @@ object Estimator {
                     }
                 }
             }
-            // The 3D design is the source for furniture placed in it. A sketch shape with the same name is
-            // skipped so its typed edge sizes can't override the unit's size in 3D (e.g. a 6 × 6 ft bed).
-            val designItems = RoomDesign.fromJson(area.design)?.items.orEmpty().filterNot { it.fromSketch }
+            // The 3D design is the source for furniture placed in it (including items synced from sketches).
+            // Matching sketch shapes are skipped so 2D wall-elevation areas (e.g. a bed's height × width)
+            // never override the 3D unit's footprint/front-face area.
+            val designItems = RoomDesign.fromJson(area.design)?.items.orEmpty()
+            val designIds = designItems.map { it.id }.toSet()
             val designNames = designItems.map { unitLabel(it).trim().lowercase() }.toSet()
             for (item in repo.listRequirements(area.id)) {
                 if (item.isReference) continue
                 for (el in Drawing.fromJson(item.drawingJson).elements) {
                     val s = el as? ShapeEl ?: continue
                     if (s.label.isBlank()) continue
-                    if (s.label.trim().lowercase() in designNames) continue
+                    if (s.id in designIds || s.label.trim().lowercase() in designNames) continue
                     add(item.title, s.label, s.areaSqFt())
                 }
             }

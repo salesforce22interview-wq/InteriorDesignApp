@@ -649,7 +649,8 @@ private fun ItemDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            val colorOk = customHex.isBlank() || parseHexColor(customHex) != null
+            TextButton(enabled = colorOk, onClick = {
                 onSave(
                     DesignCommand(
                         action = "update", item = item.kind.name.lowercase(),
@@ -668,18 +669,18 @@ private fun ItemDialog(
     )
 }
 
-/** Free-form "#RRGGBB" colour with a live swatch; blank means "use the chosen finish". */
+/** Free-form colour name ("cream", "navy blue") or "#RRGGBB" hex code with a live swatch. */
 @Composable
-private fun HexColorField(value: String, onChange: (String) -> Unit, label: String = "Custom colour code", hint: String = "Optional. Overrides the finish above") {
+private fun HexColorField(value: String, onChange: (String) -> Unit, label: String = "Custom colour (name or code)", hint: String = "Optional. Overrides the finish above") {
     val hex = parseHexColor(value)
     val invalid = value.isNotBlank() && hex == null
     OutlinedTextField(
         value, onChange,
         label = { Text(label) },
-        placeholder = { Text("#A1B2C3") },
+        placeholder = { Text("e.g. cream, sage, navy or #A1B2C3") },
         singleLine = true,
         isError = invalid,
-        supportingText = { Text(if (invalid) "Use a hex code like #8B5A2B" else hint) },
+        supportingText = { Text(if (invalid) "Enter a valid colour name (e.g. cream, navy) or hex code (e.g. #8B5A2B)" else hint) },
         leadingIcon = {
             Box(
                 Modifier.size(20.dp)
@@ -726,12 +727,14 @@ private fun RoomSizeDialog(
                         Text(SketchSync.titleFor(wall).removePrefix("Wall ").substringBefore(" ("), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                HexColorField(wallColor, { wallColor = it }, label = "Wall colour code", hint = "Optional. Leave blank for default cream")
-                HexColorField(floorColor, { floorColor = it }, label = "Floor colour code", hint = "Optional. Leave blank for default wood")
+                HexColorField(wallColor, { wallColor = it }, label = "Wall colour (name or code)", hint = "Optional. Leave blank for default cream")
+                HexColorField(floorColor, { floorColor = it }, label = "Floor colour (name or code)", hint = "Optional. Leave blank for default wood")
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            val colorsOk = (wallColor.isBlank() || parseHexColor(wallColor) != null) &&
+                (floorColor.isBlank() || parseHexColor(floorColor) != null)
+            TextButton(enabled = colorsOk, onClick = {
                 onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet), open, parseHexColor(wallColor), parseHexColor(floorColor))
             }) { Text("Save") }
         },

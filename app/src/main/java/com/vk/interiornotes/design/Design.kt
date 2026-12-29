@@ -274,8 +274,53 @@ fun parseWall(s: String?): Wall? = when (s?.lowercase()?.trim()) {
 private val HEX_COLOR = Regex("""^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$""")
 
 /** "#A1B2C3", "a1b2c3" or "#abc" as "#A1B2C3"; null when [s] isn't a hex colour. */
+private val NAMED_COLORS: Map<String, String> = mapOf(
+    // Neutrals & whites
+    "white" to "#FFFFFF", "offwhite" to "#FAF9F6", "ivory" to "#FFFFF0", "cream" to "#EFE9E1",
+    "eggshell" to "#F0EAD6", "pearl" to "#EAE0C8", "linen" to "#FAF0E6", "snow" to "#FFFAFA",
+    "beige" to "#E3D5B8", "sand" to "#C2B280", "khaki" to "#C3B091", "taupe" to "#8B8589",
+    "greige" to "#BEB6AA", "champagne" to "#F7E7CE", "vanilla" to "#F3E5AB",
+    "lightgrey" to "#D3D3D3", "lightgray" to "#D3D3D3", "silver" to "#C0C0C0",
+    "grey" to "#808080", "gray" to "#808080", "warmgrey" to "#9E9589", "warmgray" to "#9E9589",
+    "darkgrey" to "#555555", "darkgray" to "#555555", "slate" to "#708090",
+    "charcoal" to "#36454F", "graphite" to "#383838", "black" to "#1C1C1C",
+    // Woods & browns
+    "oak" to "#C8A27A", "lightwood" to "#D8C7AE", "wood" to "#B5895A", "teak" to "#9B6B3D",
+    "walnut" to "#7A5235", "darkwood" to "#5C4033", "mahogany" to "#4E2728", "chestnut" to "#954535",
+    "brown" to "#8B5A2B", "lightbrown" to "#B5651D", "darkbrown" to "#5C4033",
+    "chocolate" to "#4A2C2A", "coffee" to "#6F4E37", "mocha" to "#7B5E57", "tan" to "#D2B48C",
+    "caramel" to "#AF6E4D", "bronze" to "#CD7F32", "copper" to "#B87333",
+    // Reds, pinks & oranges
+    "red" to "#D32F2F", "darkred" to "#8B0000", "crimson" to "#DC143C", "maroon" to "#800000",
+    "burgundy" to "#800020", "wine" to "#722F37", "rust" to "#B7410E", "terracotta" to "#E2725B",
+    "coral" to "#FF7F50", "salmon" to "#FA8072", "peach" to "#FFCBA4", "apricot" to "#FBCEB1",
+    "pink" to "#F48FB1", "lightpink" to "#FFB6C1", "blush" to "#D8A7A0", "rose" to "#E899A8",
+    "dustyrose" to "#C08081", "magenta" to "#C2185B", "fuchsia" to "#FF00FF",
+    "orange" to "#F57C00", "burntorange" to "#CC5500", "amber" to "#FFBF00",
+    // Yellows & golds
+    "yellow" to "#FBC02D", "lightyellow" to "#FFF9C4", "lemon" to "#FFF44F",
+    "mustard" to "#D4A017", "ochre" to "#CC7722", "gold" to "#D4AF37",
+    // Greens
+    "green" to "#388E3C", "lightgreen" to "#90EE90", "mint" to "#98FF98", "pastelgreen" to "#B2D8B2",
+    "sage" to "#8FA58A", "olive" to "#808000", "pistachio" to "#93C572", "lime" to "#9CCC65",
+    "emerald" to "#2E7D32", "forestgreen" to "#228B22", "darkgreen" to "#1B5E20",
+    "teal" to "#008080", "turquoise" to "#40E0D0", "aqua" to "#00FFFF", "cyan" to "#00BCD4",
+    // Blues & purples
+    "blue" to "#1976D2", "lightblue" to "#ADD8E6", "skyblue" to "#87CEEB", "powderblue" to "#B0E0E6",
+    "steel" to "#4682B4", "steelblue" to "#4682B4", "denim" to "#4A6FA5", "cobalt" to "#0047AB",
+    "royalblue" to "#4169E1", "navy" to "#1B365D", "navyblue" to "#1B365D", "darkblue" to "#0D2B52",
+    "indigo" to "#3F51B5", "purple" to "#7B1FA2", "violet" to "#8F00FF", "lavender" to "#C5B4E3",
+    "lilac" to "#C8A2C8", "mauve" to "#B784A7", "plum" to "#673147",
+)
+
+/** Accepts either a hex code ("#8B5A2B", "8B5A2B", "#fff") or a colour name ("cream", "sage", "navy blue"). */
 fun parseHexColor(s: String?): String? {
-    val m = HEX_COLOR.find(s?.trim().orEmpty()) ?: return null
+    val raw = s?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    val key = raw.lowercase().replace(" ", "").replace("-", "").replace("_", "")
+    NAMED_COLORS[key]?.let { return it }
+    val m = HEX_COLOR.find(raw) ?: return null
+    if (m.value != raw) return null
     val h = m.groupValues[1].uppercase()
     return "#" + if (h.length == 3) h.map { "$it$it" }.joinToString("") else h
 }

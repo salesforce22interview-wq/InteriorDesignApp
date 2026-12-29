@@ -59,7 +59,15 @@ object AppUpdater {
             running = false
             progress = null
             res.onSuccess { msg -> if (msg != "Installer opened.") onMessage(msg) }
-                .onFailure { onMessage("Update failed: ${it.message}") }
+                .onFailure {
+                    runCatching {
+                        val browser = Intent(Intent.ACTION_VIEW, Uri.parse(APK_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        app.startActivity(browser)
+                        onMessage("Direct download failed (${it.message}). Opening in browser instead…")
+                    }.onFailure { _ ->
+                        onMessage("Update failed: ${it.message}")
+                    }
+                }
         }
     }
 
@@ -89,7 +97,18 @@ object AppUpdater {
         val apk = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "exports").apply { mkdirs() }
             val out = File(dir, "Inteqo-update.apk")
-            downloadFollowRedirects(APK_URL, out)
+            var lastErr: Exception? = null
+            for (attempt in 1..3) {
+                try {
+                    downloadFollowRedirects(APK_URL, out)
+                    lastErr = null
+                    break
+                } catch (e: Exception) {
+                    lastErr = e
+                    if (attempt < 3) Thread.sleep(1500L)
+                }
+            }
+            if (lastErr != null) throw lastErr
             out
         }
 

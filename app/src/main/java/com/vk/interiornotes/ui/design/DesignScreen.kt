@@ -557,10 +557,11 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
         }
     }
     if (roomDialog) vm.design?.let { d ->
-        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, d.openWalls, onDismiss = { roomDialog = false },
-            onUseMeasured = { roomDialog = false; vm.useSiteMeasurements() }) { w, dep, h, open ->
+        RoomSizeDialog(d.width, d.depth, d.height, vm.feet, d.openWalls, d.wallColor, d.floorColor, onDismiss = { roomDialog = false },
+            onUseMeasured = { roomDialog = false; vm.useSiteMeasurements() }) { w, dep, h, open, wallCol, floorCol ->
             roomDialog = false
             vm.setOpenWalls(open)
+            vm.setRoomColors(wallCol, floorCol)
             vm.apply(DesignCommand(action = "room", roomWidthMm = w, roomDepthMm = dep, roomHeightMm = h))
         }
     }
@@ -603,6 +604,7 @@ private fun ItemDialog(
     var customHex by remember { mutableStateOf(item.customColor.orEmpty()) }
     var wall by remember { mutableStateOf(item.wall) }
     var style by remember { mutableStateOf(item.style ?: "rect") }
+    var customName by remember { mutableStateOf(item.name.orEmpty()) }
     val unit = if (feet) "ft" else "mm"
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -610,6 +612,15 @@ private fun ItemDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                if (item.kind == FurnitureKind.CUSTOM) {
+                    OutlinedTextField(
+                        customName, { customName = it },
+                        label = { Text("Name") },
+                        placeholder = { Text("e.g. Pooja arch, CNC Jaali, Fridge") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(length, { length = it }, label = { Text(if (item.kind == FurnitureKind.BED) "Width ($unit)" else "Length ($unit)") },
                         singleLine = true, keyboardOptions = num, modifier = Modifier.weight(1f))
@@ -656,6 +667,7 @@ private fun ItemDialog(
                         heightMm = if (height != h0) fromField(height, feet) else null,
                         finish = parseHexColor(customHex) ?: finish.name.lowercase(),
                         style = if (item.kind == FurnitureKind.MIRROR) style else null,
+                        name = if (item.kind == FurnitureKind.CUSTOM) customName.trim().takeIf { it.isNotEmpty() } else null,
                     ),
                 )
             }) { Text("Save") }
@@ -666,16 +678,16 @@ private fun ItemDialog(
 
 /** Free-form "#RRGGBB" colour with a live swatch; blank means "use the chosen finish". */
 @Composable
-private fun HexColorField(value: String, onChange: (String) -> Unit) {
+private fun HexColorField(value: String, onChange: (String) -> Unit, label: String = "Custom colour code", hint: String = "Optional. Overrides the finish above") {
     val hex = parseHexColor(value)
     val invalid = value.isNotBlank() && hex == null
     OutlinedTextField(
         value, onChange,
-        label = { Text("Custom colour code") },
+        label = { Text(label) },
         placeholder = { Text("#A1B2C3") },
         singleLine = true,
         isError = invalid,
-        supportingText = { Text(if (invalid) "Use a hex code like #8B5A2B" else "Optional. Overrides the finish above") },
+        supportingText = { Text(if (invalid) "Use a hex code like #8B5A2B" else hint) },
         leadingIcon = {
             Box(
                 Modifier.size(20.dp)
@@ -690,21 +702,24 @@ private fun HexColorField(value: String, onChange: (String) -> Unit) {
 @Composable
 private fun RoomSizeDialog(
     w: Float, d: Float, h: Float, feet: Boolean, openWalls: Set<Wall>,
+    initialWallColor: String?, initialFloorColor: String?,
     onDismiss: () -> Unit,
     onUseMeasured: () -> Unit,
-    onSave: (Float?, Float?, Float?, Set<Wall>) -> Unit,
+    onSave: (Float?, Float?, Float?, Set<Wall>, String?, String?) -> Unit,
 ) {
     var open by remember { mutableStateOf(openWalls) }
     var width by remember { mutableStateOf(toField(w, feet)) }
     var depth by remember { mutableStateOf(toField(d, feet)) }
     var height by remember { mutableStateOf(toField(h, feet)) }
+    var wallColor by remember { mutableStateOf(initialWallColor.orEmpty()) }
+    var floorColor by remember { mutableStateOf(initialFloorColor.orEmpty()) }
     val unit = if (feet) "ft" else "mm"
     val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Room size") },
+        title = { Text("Room size & colours") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("The floor size from the plan or the walls measured in this room. Length runs along Wall A (and C), " +
                     "width along Wall B (and D).",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -719,9 +734,15 @@ private fun RoomSizeDialog(
                         Text(SketchSync.titleFor(wall).removePrefix("Wall ").substringBefore(" ("), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                HexColorField(wallColor, { wallColor = it }, label = "Wall colour code", hint = "Optional. Leave blank for default cream")
+                HexColorField(floorColor, { floorColor = it }, label = "Floor colour code", hint = "Optional. Leave blank for default wood")
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet), open) }) { Text("Save") } },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet), open, parseHexColor(wallColor), parseHexColor(floorColor))
+            }) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

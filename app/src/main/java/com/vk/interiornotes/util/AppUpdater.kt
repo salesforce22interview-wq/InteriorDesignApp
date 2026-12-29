@@ -130,17 +130,31 @@ object AppUpdater {
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         try {
-            if (conn.responseCode != 200) return@runCatching null
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val root = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching null
-            val assets = root["assets"] as? JsonArray ?: return@runCatching null
-            val apk = assets.firstNotNullOfOrNull { el ->
-                val obj = el as? JsonObject ?: return@firstNotNullOfOrNull null
-                if (obj["name"]?.jsonPrimitive?.content == "Inteqo-debug.apk") obj else null
-            } ?: return@runCatching null
-            apk["updated_at"]?.jsonPrimitive?.content
+            if (conn.responseCode == 200) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val root = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching null
+                val assets = root["assets"] as? JsonArray ?: return@runCatching null
+                val apk = assets.firstNotNullOfOrNull { el ->
+                    val obj = el as? JsonObject ?: return@firstNotNullOfOrNull null
+                    if (obj["name"]?.jsonPrimitive?.content == "Inteqo-debug.apk") obj else null
+                } ?: return@runCatching null
+                return@runCatching apk["updated_at"]?.jsonPrimitive?.content
+            }
         } finally {
             conn.disconnect()
+        }
+        // Fallback when api.github.com is rate-limited (403): the redirect path on github.com contains the unique asset ID.
+        val head = (URL(APK_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "HEAD"
+            instanceFollowRedirects = false
+            connectTimeout = 10_000
+            readTimeout = 10_000
+        }
+        try {
+            val loc = head.getHeaderField("Location") ?: return@runCatching null
+            loc.substringBefore('?').substringAfterLast('/').takeIf { it.isNotBlank() }
+        } finally {
+            head.disconnect()
         }
     }.getOrNull()
 

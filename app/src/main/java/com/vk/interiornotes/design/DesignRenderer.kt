@@ -27,6 +27,9 @@ class DesignRenderer(private val density: Float) {
     private val floorColor = Color.parseColor("#D8C7AE")
     private val edgeColor = Color.parseColor("#5C4B3B")
 
+    private fun safeColor(hex: String?, fallback: Int): Int =
+        hex?.let { runCatching { Color.parseColor(it) }.getOrNull() } ?: fallback
+
     enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER, MIRROR_GLASS, FLUTED }
 
     private class Part(val box: Box3, val color: Int, val item: DesignItem, val detail: Detail = Detail.NONE)
@@ -72,7 +75,7 @@ class DesignRenderer(private val density: Float) {
 
         // Floor with 600 mm tiles.
         val floor = poly(v, listOf(floatArrayOf(0f, 0f, 0f), floatArrayOf(d.width, 0f, 0f), floatArrayOf(d.width, d.depth, 0f), floatArrayOf(0f, d.depth, 0f)))
-        fill.color = floorColor
+        fill.color = safeColor(d.floorColor, floorColor)
         canvas.drawPath(floor, fill)
         stroke.color = Color.argb(50, 92, 75, 59); stroke.strokeWidth = dp(0.7f); stroke.pathEffect = null
         var t = 600f
@@ -94,7 +97,7 @@ class DesignRenderer(private val density: Float) {
                 wallLabels += "${wall.label}: open" to v.pt((corners[0][0] + corners[1][0]) / 2, (corners[0][1] + corners[1][1]) / 2, 0f)
                 continue
             }
-            fill.color = shade(wallColor, n)
+            fill.color = shade(safeColor(d.wallColor, wallColor), n)
             canvas.drawPath(poly(v, corners), fill)
             stroke.color = Color.argb(120, 92, 75, 59); stroke.strokeWidth = dp(1f)
             canvas.drawPath(poly(v, corners), stroke)
@@ -196,7 +199,7 @@ class DesignRenderer(private val density: Float) {
     }
 
     private fun parts(d: RoomDesign): List<Part> = d.items.flatMap { i ->
-        val color = Color.parseColor(i.colorHex)
+        val color = safeColor(i.colorHex, Color.parseColor(i.finish.colorHex))
         fun local(s0: Float, t0: Float, z0: Float, ls: Float, lt: Float, h: Float): Box3 = when (i.wall) {
             Wall.BACK -> Box3(i.offset + s0, t0, z0, ls, lt, h)
             Wall.FRONT -> Box3(i.offset + s0, d.depth - t0 - lt, z0, ls, lt, h)
@@ -601,7 +604,7 @@ class DesignRenderer(private val density: Float) {
         for (i in ordered) {
             val b = d.box(i)
             val r = RectF(v.sx(b.x), v.sy(b.y), v.sx(b.x2), v.sy(b.y2))
-            val c = Color.parseColor(i.colorHex)
+            val c = safeColor(i.colorHex, Color.parseColor(i.finish.colorHex))
             val selected = i.id == selectedId
             if (i.kind == FurnitureKind.LOFT) {
                 fill.color = Color.argb(40, Color.red(c), Color.green(c), Color.blue(c))

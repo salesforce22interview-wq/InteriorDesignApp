@@ -10,7 +10,7 @@ import java.util.Locale
 /** Units the rate card prices per sq.ft; walls, windows, doors etc. are measured but never costed. */
 val RATE_PRESETS = listOf(
     "Wardrobe", "Loft", "TV Unit", "Crockery", "Kitchen Counter", "Study Table", "Dressing",
-    "Shoe Rack", "Pooja Unit", "Partition", "Bed", "False Ceiling", "Wall Panelling",
+    "Shoe Rack", "Pooja Unit", "Partition", "Bed", "False Ceiling", "Wall Panelling", "Custom Unit",
 )
 
 data class EstimateLine(val room: String, val item: String, val label: String, val sqft: Double, val rate: Double) {
@@ -47,9 +47,9 @@ object Estimator {
             val sketched = lines.filter { it.room == area.name }.map { it.label.lowercase() }
             RoomDesign.fromJson(area.design)?.items?.forEach { d ->
                 if (d.fromSketch) return@forEach
-                val label = d.kind.rateLabel
+                val label = if (d.kind == com.vk.interiornotes.design.FurnitureKind.CUSTOM) d.displayName else d.kind.rateLabel
                 if (sketched.any { it.contains(label.lowercase()) }) return@forEach
-                val rate = rateFor(label, rates) ?: return@forEach
+                val rate = rateFor(label, rates) ?: rateFor(d.kind.rateLabel, rates) ?: return@forEach
                 lines += EstimateLine(area.name, "3D design", label, d.sqft, rate)
             }
         }

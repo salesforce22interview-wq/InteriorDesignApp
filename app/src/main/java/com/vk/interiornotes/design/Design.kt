@@ -128,6 +128,10 @@ data class RoomDesign(
     val openings: List<Opening> = emptyList(),
     /** Sides with no wall, open to the next space (e.g. a living room open to the dining area). */
     val openWalls: Set<Wall> = emptySet(),
+    /** Optional "#RRGGBB" override for wall paint colour. */
+    val wallColor: String? = null,
+    /** Optional "#RRGGBB" override for floor colour. */
+    val floorColor: String? = null,
 ) {
     fun wallLength(w: Wall): Float = if (w.alongX) width else depth
 
@@ -169,6 +173,7 @@ data class DesignCommand(
     val roomWidthMm: Float? = null,
     val roomDepthMm: Float? = null,
     val roomHeightMm: Float? = null,
+    val name: String? = null,
 )
 
 fun formatLen(mm: Float, feet: Boolean): String {

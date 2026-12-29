@@ -199,6 +199,14 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         save()
     }
 
+    fun setRoomColors(wallColor: String?, floorColor: String?) {
+        val d = design ?: return
+        if (d.wallColor == wallColor && d.floorColor == floorColor) return
+        pushUndo()
+        design = d.copy(wallColor = wallColor, floorColor = floorColor)
+        save()
+    }
+
     fun add(kind: FurnitureKind) = apply(DesignCommand(action = "add", item = kind.name.lowercase()))
 
     fun addOpening(kind: OpeningKind) {

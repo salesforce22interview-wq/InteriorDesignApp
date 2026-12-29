@@ -226,7 +226,9 @@ object DesignPlanner {
 
         val style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() } ?: target.style
         if (style != target.style && style != null) changes += "$style style"
-        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish, style = style, customColor = customColor)
+        val name = if (target.kind == FurnitureKind.CUSTOM) c.name?.trim()?.takeIf { it.isNotEmpty() } ?: target.name else target.name
+        if (name != target.name && name != null) changes += "renamed to $name"
+        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish, style = style, customColor = customColor, name = name)
         val others = d.copy(items = d.items.filterNot { it.id == target.id })
         val (placed, clash) = fit(others, updated)
         updated = placed

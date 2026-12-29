@@ -3,6 +3,7 @@ package com.vk.interiornotes.util
 import com.vk.interiornotes.data.QuoteExtra
 import com.vk.interiornotes.data.QuoteSetup
 import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.design.DesignItem
 import com.vk.interiornotes.design.FurnitureKind
 import com.vk.interiornotes.design.RoomDesign
 import com.vk.interiornotes.sketch.Drawing
@@ -78,22 +79,20 @@ object Estimator {
                     }
                 }
             }
+            // The 3D design is the source for furniture placed in it. A sketch shape with the same name is
+            // skipped so its typed edge sizes can't override the unit's size in 3D (e.g. a 6 × 6 ft bed).
+            val designItems = RoomDesign.fromJson(area.design)?.items.orEmpty().filterNot { it.fromSketch }
+            val designNames = designItems.map { unitLabel(it).trim().lowercase() }.toSet()
             for (item in repo.listRequirements(area.id)) {
                 if (item.isReference) continue
                 for (el in Drawing.fromJson(item.drawingJson).elements) {
                     val s = el as? ShapeEl ?: continue
                     if (s.label.isBlank()) continue
+                    if (s.label.trim().lowercase() in designNames) continue
                     add(item.title, s.label, s.areaSqFt())
                 }
             }
-            // Furniture placed in the 3D design, unless the same unit was already measured on a sketch.
-            val sketched = roomLines.map { it.label.lowercase() }
-            RoomDesign.fromJson(area.design)?.items?.forEach { d ->
-                if (d.fromSketch) return@forEach
-                val label = if (d.kind == FurnitureKind.CUSTOM) d.displayName else d.kind.rateLabel
-                if (sketched.any { it.contains(label.lowercase()) }) return@forEach
-                add("3D design", label, d.sqft, d.kind.rateLabel)
-            }
+            designItems.forEach { d -> add("3D design", unitLabel(d), d.sqft, d.kind.rateLabel) }
             lines += mergePieces(roomLines)
         }
         val setup = QuoteSetup.parse(repo.getProject(projectId)?.quoteSetup.orEmpty())
@@ -110,6 +109,8 @@ object Estimator {
         }
         return out
     }
+
+    private fun unitLabel(d: DesignItem): String = if (d.kind == FurnitureKind.CUSTOM) d.displayName else d.kind.rateLabel
 
     private fun rateFor(label: String, rates: Map<String, Double>): Double? {
         val l = label.lowercase().trim()

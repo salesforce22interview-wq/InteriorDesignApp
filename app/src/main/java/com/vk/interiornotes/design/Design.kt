@@ -106,8 +106,8 @@ data class DesignItem(
         return if (half % 1f == 0f) half.toInt().toString() else half.toString()
     }
 
-    /** Front elevation area in sq.ft (how carpenters price wardrobes, lofts and dressers); beds by footprint. */
-    val sqft: Double get() = if (kind == FurnitureKind.BED) (length / 304.8) * (depth / 304.8) else (length / 304.8) * (height / 304.8)
+    /** Area in sq.ft used for pricing: the same dimensions as [sizeFt] (footprint for floor units, front face for wall units). */
+    val sqft: Double get() = (length / 304.8) * ((if (byFootprint) depth else height) / 304.8)
 }
 
 data class Box3(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float) {

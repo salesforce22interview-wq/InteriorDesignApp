@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 interface ProjectDao {
     @Query(
         """SELECT p.id, p.name, p.clientName, p.site, p.mapLat, p.mapLink, p.status, p.updatedAt,
-           (SELECT COUNT(*) FROM areas a WHERE a.projectId = p.id) AS areaCount
+           (SELECT COUNT(*) FROM areas a WHERE a.projectId = p.id AND LOWER(TRIM(a.name)) != 'floor plan') AS areaCount
            FROM projects p ORDER BY p.updatedAt DESC"""
     )
     fun observeAll(): Flow<List<ProjectWithCount>>

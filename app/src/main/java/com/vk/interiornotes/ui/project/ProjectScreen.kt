@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.EventNote
@@ -26,6 +27,7 @@ import com.vk.interiornotes.data.QuoteSetup
 import com.vk.interiornotes.data.QuoteVersion
 import com.vk.interiornotes.data.SITE_CHECKLIST
 import com.vk.interiornotes.design.RoomDesign
+import com.vk.interiornotes.design.isPlanArea
 import com.vk.interiornotes.util.CutList
 import com.vk.interiornotes.util.Estimate
 import com.vk.interiornotes.util.Estimator
@@ -110,6 +112,7 @@ import com.vk.interiornotes.ui.common.TextInputDialog
 import com.vk.interiornotes.ui.projects.ProjectDialog
 import com.vk.interiornotes.util.MapLinks
 import com.vk.interiornotes.util.MapPoint
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 val AREA_PRESETS = listOf(
@@ -125,7 +128,9 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val project by remember(projectId) { repo.observeProject(projectId) }.collectAsState(initial = null)
-    val areas by remember(projectId) { repo.observeAreas(projectId) }.collectAsState(initial = null)
+    val areas by remember(projectId) {
+        repo.observeAreas(projectId).map { list -> list.filterNot { isPlanArea(it.name) } }
+    }.collectAsState(initial = null)
     var adding by remember { mutableStateOf(false) }
     var editingProject by remember { mutableStateOf<ProjectEntity?>(null) }
     var renaming by remember { mutableStateOf<AreaWithCount?>(null) }
@@ -209,10 +214,16 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val est = estimate
+
+                    // Step 1 – plan & measure
+                    StepLabel("1", "Plan")
                     val done = SITE_CHECKLIST.count { it in p.checkedItems }
                     ToolCard(Icons.Default.Dashboard, "Floor plan", "Rooms from plan (AI)") { importPlan = true }
                     ToolCard(Icons.Default.Checklist, "Site checklist", "$done / ${SITE_CHECKLIST.size} checked") { showChecklist = true }
-                    val est = estimate
+
+                    // Step 2 – price, quote & approve
+                    StepLabel("2", "Quote")
                     ToolCard(
                         Icons.Default.Calculate, "Estimate",
                         when {
@@ -221,24 +232,22 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                             else -> est.money(est.total)
                         },
                     ) { showEstimate = true }
+                    val extraCount = QuoteSetup.parse(p.quoteSetup).extras.size
+                    ToolCard(
+                        Icons.Default.Add, "Add items",
+                        if (extraCount == 0) "Hardware, ceiling…" else "$extraCount item${if (extraCount == 1) "" else "s"} added",
+                    ) { showQuoteItems = true }
+                    ToolCard(Icons.Default.PictureAsPdf, "Quotation", "Room-wise table + 3D") { showQuotation = true }
+                    val versions = ProjectMoney.quotes(p.quoteVersions)
+                    ToolCard(
+                        Icons.Default.History, "Quote history",
+                        if (versions.isEmpty()) "No versions yet" else "${versions.size} version${if (versions.size == 1) "" else "s"}",
+                    ) { showQuotes = true }
                     ToolCard(
                         Icons.Default.Draw, "Client sign-off",
                         if (p.isSigned) "Signed ✓" else "Not signed",
                         highlight = p.isSigned,
                     ) { showSignature = true }
-                    ToolCard(
-                        Icons.Default.PictureAsPdf, "Quotation PDF",
-                        "Room-wise table + 3D",
-                    ) { showQuotation = true }
-                    val extraCount = QuoteSetup.parse(p.quoteSetup).extras.size
-                    ToolCard(
-                        Icons.Default.Build, "Hardware & extras",
-                        if (extraCount == 0) "Add items" else "$extraCount item${if (extraCount == 1) "" else "s"}",
-                    ) { showQuoteItems = true }
-                    ToolCard(
-                        Icons.Default.Checklist, "Execution stage",
-                        p.executionStage.label,
-                    ) { showStage = true }
                     val paid = ProjectMoney.payments(p.payments).sumOf { it.amount }
                     val bill = billTotal(p, est)
                     ToolCard(
@@ -250,11 +259,21 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         },
                         highlight = paid > 0 && bill - paid <= 0.5,
                     ) { showPayments = true }
-                    val versions = ProjectMoney.quotes(p.quoteVersions)
+
+                    // Step 3 – execute & hand over
+                    StepLabel("3", "Execute")
+                    ToolCard(Icons.Default.Checklist, "Execution stage", p.executionStage.label) { showStage = true }
+                    val tasks = ProjectExecution.tasks(p.tasks)
+                    val pendingTasks = tasks.count { !it.done }
                     ToolCard(
-                        Icons.Default.History, "Quote history",
-                        if (versions.isEmpty()) "No versions yet" else "${versions.size} version${if (versions.size == 1) "" else "s"}",
-                    ) { showQuotes = true }
+                        Icons.Default.EventNote, "Tasks & due",
+                        when {
+                            tasks.isEmpty() -> "Add reminders"
+                            pendingTasks == 0 -> "All done ✓"
+                            else -> "$pendingTasks pending"
+                        },
+                        highlight = tasks.isNotEmpty() && pendingTasks == 0,
+                    ) { showTasks = true }
                     ToolCard(Icons.Default.ContentCut, "Cut list", "Ply, laminate, hardware") { showCutList = true }
                     val snags = ProjectExecution.snags(p.snags)
                     val openSnags = snags.count { !it.done }
@@ -267,17 +286,6 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         },
                         highlight = snags.isNotEmpty() && openSnags == 0,
                     ) { showSnags = true }
-                    val tasks = ProjectExecution.tasks(p.tasks)
-                    val pendingTasks = tasks.count { !it.done }
-                    ToolCard(
-                        Icons.Default.EventNote, "Tasks & due",
-                        when {
-                            tasks.isEmpty() -> "Add reminders"
-                            pendingTasks == 0 -> "All done ✓"
-                            else -> "$pendingTasks pending"
-                        },
-                        highlight = tasks.isNotEmpty() && pendingTasks == 0,
-                    ) { showTasks = true }
                 }
             }
             val list = areas
@@ -444,7 +452,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     if (showCutList && current != null) {
         val cut by produceState<CutList?>(null) {
             value = withContext(Dispatchers.IO) {
-                CutList.from(repo.listAreas(projectId).mapNotNull { a -> RoomDesign.fromJson(a.design)?.let { a.name to it } })
+                CutList.from(repo.listAreas(projectId).filterNot { isPlanArea(it.name) }.mapNotNull { a -> RoomDesign.fromJson(a.design)?.let { a.name to it } })
             }
         }
         CutListDialog(
@@ -569,6 +577,18 @@ private fun ProjectInfoCard(p: ProjectEntity, onEdit: () -> Unit) {
                 maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
+    }
+}
+
+/** Small "Step 1 · Plan" marker that separates the groups of project tools in workflow order. */
+@Composable
+private fun StepLabel(number: String, title: String) {
+    Column(
+        Modifier.width(52.dp).padding(top = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("STEP $number", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     }
 }
 

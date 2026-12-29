@@ -61,7 +61,7 @@ data class ProjectEntity(
 
 enum class ExecutionStage(val label: String) {
     SITE_VISIT("Site Visit"),
-    DESIGN("2D / 3D Design"),
+    DESIGN("3D Design"),
     APPROVAL("Client Approval"),
     PRODUCTION("Production"),
     INSTALLATION("Installation"),

@@ -560,7 +560,7 @@ fun QuotationDialog(
                 }
                 val extrasCount = estimate?.extras?.size ?: 0
                 androidx.compose.material3.OutlinedButton(onClick = onEditItems, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (extrasCount == 0) "Add hardware / other items & project rates" else "Hardware & other items ($extrasCount) • project rates")
+                    Text(if (extrasCount == 0) "Add items" else "Add items ($extrasCount added)")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(

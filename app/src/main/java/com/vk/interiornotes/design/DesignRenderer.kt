@@ -116,9 +116,7 @@ class DesignRenderer(private val density: Float) {
         for (item in d.items) {
             val b = d.box(item)
             val at = v.pt(b.x + b.w / 2, b.y + b.d / 2, b.z2)
-            val size = if (item.kind == FurnitureKind.BED) "${formatLen(item.length, feet)} × ${formatLen(item.depth, feet)}"
-            else "${formatLen(item.length, feet)} × ${formatLen(item.height, feet)}"
-            placeLabel(canvas, "${item.displayName} $size", at.x, at.y - dp(10f),
+            placeLabel(canvas, item.labelWithSize, at.x, at.y - dp(10f),
                 if (item.id == selectedId) accent else Color.parseColor("#343A40"), placed, small = true)
         }
         canvas.restore()

@@ -64,7 +64,7 @@ object Estimator {
         val rates = prefs.rates.mapKeys { it.key.lowercase() }
         val unitRates = prefs.unitRates.filterValues { it > 0 }.mapKeys { it.key.lowercase() }
         val lines = mutableListOf<EstimateLine>()
-        for (area in repo.listAreas(projectId)) {
+        for (area in repo.listAreas(projectId).filterNot { com.vk.interiornotes.design.isPlanArea(it.name) }) {
             val roomLines = mutableListOf<EstimateLine>()
             fun add(item: String, label: String, sqft: Double?, vararg fallbacks: String) {
                 val names = listOf(label) + fallbacks

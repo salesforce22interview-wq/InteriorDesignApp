@@ -24,6 +24,11 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Reads rooms and their printed sizes from a flat's floor plan image (via Gemini) and turns them into project rooms. */
+/** Name of the hidden helper room that keeps the uploaded plan for re-reading; it is not a real room to design or price. */
+const val PLAN_AREA_NAME = "Floor plan"
+
+fun isPlanArea(name: String): Boolean = name.trim().equals(PLAN_AREA_NAME, ignoreCase = true)
+
 object FloorPlan {
 
     /** A door or window on one side of a room as drawn on the plan (top = back wall, then right, bottom, left). */

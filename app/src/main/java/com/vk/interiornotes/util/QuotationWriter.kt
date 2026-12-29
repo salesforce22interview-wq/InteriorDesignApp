@@ -26,7 +26,7 @@ import java.util.Locale
 /**
  * Lays out the client quotation over as many A4 pages as needed: a room-grouped price table with material,
  * finish and hardware columns, manual hardware / other items, a pricing summary table, payment schedule,
- * terms, and finally 3D views of each room from four angles (no 2D sketches).
+ * terms, and finally 3D views of each room from four angles.
  */
 internal class QuotationWriter(
     private val doc: PdfDocument,
@@ -339,7 +339,7 @@ internal class QuotationWriter(
                 val x = margin + (i % 2) * colW
                 if (i % 2 == 0 && i > 0) y += 12f
                 if (y > bottom - 4f) return@forEachIndexed
-                val text = "•  " + DesignPlanner.describe(item, feet).replaceFirstChar { it.uppercase() }
+                val text = "•  ${item.labelWithSize}"
                 c.drawText(fit(text, bodyPaint, colW - 8f), x, y, bodyPaint)
             }
         }

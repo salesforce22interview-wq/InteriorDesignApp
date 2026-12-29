@@ -24,6 +24,7 @@ import com.vk.interiornotes.design.DesignPlanner
 import com.vk.interiornotes.design.DesignRenderer
 import com.vk.interiornotes.design.RoomDesign
 import com.vk.interiornotes.design.formatLen
+import com.vk.interiornotes.design.isPlanArea
 import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.sketch.Drawing
@@ -59,7 +60,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
     /** Builds a PDF for the whole project, or only one area when [onlyAreaId] is given. */
     suspend fun export(projectId: Long, onlyAreaId: Long? = null): File? {
         val project = repo.getProject(projectId) ?: return null
-        val areas = repo.listAreas(projectId).filter { onlyAreaId == null || it.id == onlyAreaId }
+        val areas = repo.listAreas(projectId).filter { (onlyAreaId == null || it.id == onlyAreaId) && !isPlanArea(it.name) }
         val itemsByArea = areas.associateWith { repo.listRequirements(it.id) }
         val brand = BrandingPainter(prefs.branding, 1f)
         val renderer = SketchRenderer(density = 0.8f)
@@ -71,12 +72,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             drawCover(page.canvas, project, itemsByArea, brand, pageNo)
             doc.finishPage(page)
         }
-        for ((area, items) in itemsByArea) {
-            for (item in items) {
-                val page = newPage()
-                drawItem(page.canvas, project, area, item, renderer, brand, "Page $pageNo")
-                doc.finishPage(page)
-            }
+        for (area in itemsByArea.keys) {
             val design = RoomDesign.fromJson(area.design)
             if (design != null && (design.items.isNotEmpty() || design.openings.isNotEmpty())) {
                 val page = newPage()
@@ -108,7 +104,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         val doc = PdfDocument()
         val feet = prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
         val totals = QuotationWriter(doc, brand, feet).write(
-            project, repo.listAreas(projectId), estimate, version, prefs.branding.title,
+            project, repo.listAreas(projectId).filterNot { isPlanArea(it.name) }, estimate, version, prefs.branding.title,
         )
         brand.recycle()
         val subtotal = totals.subtotal
@@ -148,7 +144,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         return file
     }
 
-    /** The room's 3D design (3D view, top view and furniture list) as a branded A4 JPEG. */
+    /** The room's 3D design (four 3D angles and the unit sizes) as a branded A4 JPEG. */
     suspend fun exportDesignImage(areaId: Long): File? {
         val area = repo.getArea(areaId) ?: return null
         val project = repo.getProject(area.projectId) ?: return null
@@ -170,26 +166,35 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
     private fun drawDesignPage(c: Canvas, area: AreaEntity, design: RoomDesign, brand: BrandingPainter, pageLabel: String) {
         val feet = prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
         var y = brand.drawHeader(c, margin, margin - 8f, pageW - 2 * margin) + 14f
-        c.drawText("${area.name} – 3D design", margin, y + 14f, titlePaint)
+        c.drawText("${area.name} – 3D views", margin, y + 14f, titlePaint)
         val dims = "Room ${formatLen(design.width, feet)} × ${formatLen(design.depth, feet)} × ${formatLen(design.height, feet)}"
         c.drawText(dims, pageW - margin - mutedPaint.measureText(dims), y + 12f, mutedPaint)
         y += 26f
-        val r = DesignRenderer(density = 0.75f)
+        val r = DesignRenderer(density = 0.7f)
         val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.parseColor("#DEE2E6"); strokeWidth = 1f }
-        val view3d = RectF(margin, y, pageW - margin, y + 320f)
-        r.draw3D(c, design, view3d, -32f, 32f, null, feet)
-        c.drawRect(view3d, frame)
-        y = view3d.bottom + 8f
-        val plan = RectF(margin, y, pageW - margin, y + 240f)
-        r.drawPlan(c, design, plan, null, feet)
-        c.drawRect(plan, frame)
-        y = plan.bottom + 18f
-        c.drawText("Furniture", margin, y, headPaint)
-        y += 14f
-        for (i in design.items) {
-            if (y > pageH - margin - footerSpace) break
-            c.drawText("•  " + DesignPlanner.describe(i, feet).replaceFirstChar { it.uppercase() }, margin, y, bodyPaint)
+        val bg = Paint().apply { color = Color.parseColor("#FAFAF8") }
+        val gap = 8f
+        val w = (pageW - 2 * margin - gap) / 2
+        val h = 250f
+        listOf(-35f, 35f, 145f, -145f).forEachIndexed { i, yaw ->
+            val x = margin + (i % 2) * (w + gap)
+            val top = y + (i / 2) * (h + gap)
+            val rect = RectF(x, top, x + w, top + h)
+            c.drawRect(rect, bg)
+            r.draw3D(c, design, rect, yaw, 30f, null, feet)
+            c.drawRect(rect, frame)
+            c.drawText("View ${i + 1}", rect.left + 5f, rect.bottom - 5f, mutedPaint)
+        }
+        y += 2 * h + gap + 18f
+        if (design.items.isNotEmpty()) {
+            c.drawText("Units in this room", margin, y, headPaint)
             y += 14f
+            val colW = (pageW - 2 * margin) / 2
+            design.items.forEachIndexed { i, item ->
+                if (i % 2 == 0 && i > 0) y += 13f
+                if (y > pageH - margin - footerSpace) return@forEachIndexed
+                c.drawText(ellipsize("•  ${item.labelWithSize}", bodyPaint, colW - 8f), margin + (i % 2) * colW, y, bodyPaint)
+            }
         }
         brand.drawFooter(c, margin, pageH - 18f, pageW - 2 * margin, pageLabel)
     }
@@ -381,18 +386,19 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         y += 8f
         c.drawLine(margin, y, pageW - margin, y, linePaint)
         y += 18f
-        for ((area, list) in items) {
+        for (area in items.keys) {
             if (y > pageH - margin - footerSpace) break
+            val units = RoomDesign.fromJson(area.design)?.items.orEmpty()
             c.drawText("• ${area.name}", margin, y, bodyPaint)
-            val count = "${list.size} item" + if (list.size == 1) "" else "s"
+            val count = "${units.size} unit" + if (units.size == 1) "" else "s"
             c.drawText(count, pageW - margin - bodyPaint.measureText(count), y, mutedPaint)
             y += 12f
             if (area.hasRequirements) {
                 y = drawWrapped(c, area.requirementSummary(), margin + 12f, y - 8f, pageW - 2 * margin - 12f, bodyPaint, maxLines = 3) + 10f
             }
-            val titles = list.joinToString(", ") { it.title }
-            y = if (titles.isNotBlank()) {
-                drawWrapped(c, titles, margin + 12f, y - 8f, pageW - 2 * margin - 12f, mutedPaint, maxLines = 2) + 6f
+            val sizes = units.joinToString(", ") { it.labelWithSize }
+            y = if (sizes.isNotBlank()) {
+                drawWrapped(c, sizes, margin + 12f, y - 8f, pageW - 2 * margin - 12f, mutedPaint, maxLines = 3) + 6f
             } else y + 4f
         }
         brand.drawFooter(c, margin, pageH - 18f, pageW - 2 * margin, "Page $pageNo")

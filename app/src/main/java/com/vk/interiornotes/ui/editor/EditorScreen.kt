@@ -179,18 +179,11 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
                             onDismiss = { showAudio = false },
                         )
                     }
-                    Box {
+                    if (item?.isReference == false) Box {
                         var shareMenu by remember { mutableStateOf(false) }
-                        IconButton(onClick = { shareMenu = true }, enabled = !vm.exporting) { Icon(Icons.Default.Share, "Share / export") }
+                        IconButton(onClick = { shareMenu = true }) { Icon(Icons.Default.ViewInAr, "Link to 3D wall") }
                         DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
-                            DropdownMenuItem(text = { Text("Share as image") }, leadingIcon = { Icon(Icons.Default.Image, null) },
-                                onClick = { shareMenu = false; vm.shareAsImage() })
-                            DropdownMenuItem(text = { Text("Export DXF (AutoCAD)") }, leadingIcon = { Icon(Icons.Default.Architecture, null) },
-                                onClick = { shareMenu = false; vm.exportCad(dxf = true) })
-                            DropdownMenuItem(text = { Text("Export SVG") }, leadingIcon = { Icon(Icons.Default.Polyline, null) },
-                                onClick = { shareMenu = false; vm.exportCad(dxf = false) })
-                            if (item?.isReference == false) {
-                                androidx.compose.material3.HorizontalDivider()
+                            run {
                                 Text(
                                     "3D wall: " + (vm.linkedWall?.let { com.vk.interiornotes.design.SketchSync.titleFor(it) } ?: "not linked"),
                                     style = MaterialTheme.typography.labelMedium,

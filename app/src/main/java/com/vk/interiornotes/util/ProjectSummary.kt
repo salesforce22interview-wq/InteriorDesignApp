@@ -27,19 +27,15 @@ object ProjectSummary {
         if (p.measuredBy.isNotBlank()) sb.append("Measured by: ").append(p.measuredBy).append('\n')
         sb.append("Date: ").append(SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date())).append('\n')
 
-        for (area in repo.listAreas(projectId)) {
+        for (area in repo.listAreas(projectId).filterNot { com.vk.interiornotes.design.isPlanArea(it.name) }) {
             sb.append("\n*").append(area.name).append("*\n")
             if (area.hasRequirements) sb.append("_").append(area.requirementSummary()).append("_\n")
-            val items = repo.listRequirements(area.id)
-            val refs = items.count { it.isReference }
-            for (item in items.filter { !it.isReference }) {
-                val lines = itemLines(Drawing.fromJson(item.drawingJson))
-                sb.append("• ").append(item.title)
-                if (item.notes.isNotBlank()) sb.append(" – ").append(item.notes.replace('\n', ' '))
-                sb.append('\n')
-                lines.forEach { sb.append("   ").append(it).append('\n') }
+            val design = com.vk.interiornotes.design.RoomDesign.fromJson(area.design)
+            if (design != null) {
+                sb.append("Room: ").append(com.vk.interiornotes.design.formatLen(design.width, true)).append(" × ")
+                    .append(com.vk.interiornotes.design.formatLen(design.depth, true)).append('\n')
+                design.items.forEach { sb.append("• ").append(it.labelWithSize).append('\n') }
             }
-            if (refs > 0) sb.append("   + $refs reference photo${if (refs == 1) "" else "s"}\n")
         }
 
         val done = p.checkedItems

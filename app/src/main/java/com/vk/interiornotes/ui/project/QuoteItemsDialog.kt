@@ -76,7 +76,7 @@ fun QuoteItemsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Hardware, extras & rates") },
+        title = { Text("Add items") },
         text = {
             Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Items added by hand", fontWeight = FontWeight.SemiBold)

@@ -41,6 +41,18 @@ class QuotationTest {
     }
 
     @Test
+    fun unitSizesReadInFeetLikeCarpentersSayThem() {
+        val bed = com.vk.interiornotes.design.DesignItem(
+            kind = com.vk.interiornotes.design.FurnitureKind.BED, wall = com.vk.interiornotes.design.Wall.BACK,
+            offset = 0f, length = 1829f, depth = 1981f, height = 450f,
+        )
+        assertEquals("Bed 6 × 6.5 ft", bed.labelWithSize)
+        val wardrobe = bed.copy(kind = com.vk.interiornotes.design.FurnitureKind.WARDROBE, length = 3658f, depth = 600f, height = 2134f)
+        assertEquals("Wardrobe 12 × 7 ft", wardrobe.labelWithSize)
+        assertTrue(com.vk.interiornotes.design.isPlanArea(" floor plan "))
+    }
+
+    @Test
     fun amountInIndianWords() {
         assertEquals("Eight Lakh Twenty Seven Thousand Four Hundred Fifty", AmountWords.words(827_450))
         assertEquals("One Crore Five Lakh", AmountWords.words(10_500_000))

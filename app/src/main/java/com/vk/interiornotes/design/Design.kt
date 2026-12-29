@@ -88,6 +88,24 @@ data class DesignItem(
     val colorHex: String get() = customColor ?: finish.colorHex
     val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: kind.label
 
+    /** Units described by their footprint (length × depth) rather than their front face (length × height). */
+    private val byFootprint: Boolean
+        get() = kind in setOf(
+            FurnitureKind.BED, FurnitureKind.SOFA, FurnitureKind.WINDOW_SEATING, FurnitureKind.SIDE_TABLE,
+            FurnitureKind.STUDY_TABLE, FurnitureKind.KITCHEN_COUNTER,
+        )
+
+    /** Size the way carpenters say it, in feet to the nearest half foot: "6 × 6.5 ft". */
+    val sizeFt: String get() = "${feet(length)} × ${feet(if (byFootprint) depth else height)} ft"
+
+    /** "Bed 6 × 6.5 ft", used on 3D views, quotations and shared summaries. */
+    val labelWithSize: String get() = "$displayName $sizeFt"
+
+    private fun feet(mm: Float): String {
+        val half = Math.round(mm / 304.8f * 2f) / 2f
+        return if (half % 1f == 0f) half.toInt().toString() else half.toString()
+    }
+
     /** Front elevation area in sq.ft (how carpenters price wardrobes, lofts and dressers); beds by footprint. */
     val sqft: Double get() = if (kind == FurnitureKind.BED) (length / 304.8) * (depth / 304.8) else (length / 304.8) * (height / 304.8)
 }

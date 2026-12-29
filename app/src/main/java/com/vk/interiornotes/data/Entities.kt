@@ -39,6 +39,10 @@ data class ProjectEntity(
     val gstPct: Double = 18.0,
     val paymentTerms: String = DEFAULT_PAYMENT_TERMS,
     val quoteTerms: String = DEFAULT_QUOTE_TERMS,
+    /** Payments received, as JSON (see [ProjectMoney.payments]). */
+    val payments: String = "",
+    /** Every quotation generated, as JSON (see [ProjectMoney.quotes]). */
+    val quoteVersions: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {

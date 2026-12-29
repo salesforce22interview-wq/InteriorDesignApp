@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.draw.clip
@@ -140,6 +141,24 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
         }
     }
 
+    var autoTree by remember { mutableStateOf(container.prefs.autoBackupTree) }
+    val pickAutoFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+        container.prefs.autoBackupTree = uri.toString()
+        autoTree = uri.toString()
+        backupBusy = true
+        container.runAutoBackup(force = true) { ok, err ->
+            backupBusy = false
+            Toast.makeText(
+                context,
+                if (ok) "Daily backup on. First copy saved." else "Couldn't save to that folder: ${err ?: "unknown error"}",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -266,7 +285,10 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
             onDismissRequest = { showBackup = false },
             title = { Text("Backup & Restore") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
                         "Save all projects, sketches, photos, signatures, branding and rate card as one ZIP file directly to Google Drive or phone storage.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -296,6 +318,37 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                     ) {
                         Icon(Icons.Default.CloudDownload, null, Modifier.size(18.dp))
                         Text("Restore from backup ZIP", Modifier.padding(start = 8.dp))
+                    }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("Daily automatic backup", fontWeight = FontWeight.SemiBold)
+                    val err = container.prefs.lastAutoBackupError
+                    Text(
+                        when {
+                            autoTree == null -> "Off. Pick a folder once (phone storage or a Drive folder) and Inteqo saves a copy there every day, keeping the last 7."
+                            err != null -> "On, but the last attempt failed: $err"
+                            else -> "On. A copy is saved every day when you open the app (last 7 kept)."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (err != null && autoTree != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (autoTree == null) {
+                        OutlinedButton(onClick = { showBackup = false; pickAutoFolder.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Turn on daily backup")
+                        }
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = {
+                            showBackup = false
+                            backupBusy = true
+                            container.runAutoBackup(force = true) { ok, e ->
+                                backupBusy = false
+                                Toast.makeText(context, if (ok) "Backup saved" else "Backup failed: ${e ?: "unknown"}", Toast.LENGTH_LONG).show()
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("Back up now") }
+                        TextButton(onClick = {
+                            container.prefs.autoBackupTree = null
+                            container.prefs.lastAutoBackupError = null
+                            autoTree = null
+                        }) { Text("Turn off") }
                     }
                 }
             },

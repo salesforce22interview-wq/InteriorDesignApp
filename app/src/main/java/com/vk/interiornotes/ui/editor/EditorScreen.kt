@@ -48,6 +48,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Timeline
@@ -188,6 +189,22 @@ fun EditorScreen(requirementId: Long, onBack: () -> Unit) {
                                 onClick = { shareMenu = false; vm.exportCad(dxf = true) })
                             DropdownMenuItem(text = { Text("Export SVG") }, leadingIcon = { Icon(Icons.Default.Polyline, null) },
                                 onClick = { shareMenu = false; vm.exportCad(dxf = false) })
+                            if (item?.isReference == false) {
+                                androidx.compose.material3.HorizontalDivider()
+                                Text(
+                                    "3D wall: " + (vm.linkedWall?.let { com.vk.interiornotes.design.SketchSync.titleFor(it) } ?: "not linked"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                                com.vk.interiornotes.design.Wall.entries.filter { it != vm.linkedWall }.forEach { w ->
+                                    DropdownMenuItem(
+                                        text = { Text("Use as ${com.vk.interiornotes.design.SketchSync.titleFor(w)}") },
+                                        leadingIcon = { Icon(Icons.Default.ViewInAr, null) },
+                                        onClick = { shareMenu = false; vm.linkToWall(w) },
+                                    )
+                                }
+                            }
                         }
                     }
                 },

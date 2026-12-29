@@ -25,6 +25,7 @@ class InteriorApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.runAutoBackup()
     }
 }
 
@@ -45,6 +46,15 @@ class AppContainer(app: Application) {
 
     /** True while a project form is open; it takes shared places directly instead of the global picker. */
     var projectFormOpen by mutableStateOf(false)
+
+    /** Daily copy into the user's chosen folder; failures are remembered and shown in the backup dialog. */
+    fun runAutoBackup(force: Boolean = false, onDone: (Boolean, String?) -> Unit = { _, _ -> }) {
+        appScope.launch {
+            val result = runCatching { backup.autoBackupIfDue(force) }
+            result.exceptionOrNull()?.let { prefs.lastAutoBackupError = it.message ?: "Backup failed" }
+            launch(Dispatchers.Main) { onDone(result.getOrDefault(false), result.exceptionOrNull()?.message) }
+        }
+    }
 
     fun onSharedText(text: String) {
         resolvingSharedPlace = true

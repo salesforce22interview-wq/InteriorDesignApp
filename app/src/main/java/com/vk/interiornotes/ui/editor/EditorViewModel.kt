@@ -344,6 +344,20 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         }
     }
 
+    /** The wall this sketch drives in 3D, read from its title. */
+    val linkedWall: com.vk.interiornotes.design.Wall? get() = item?.let { SketchSync.wallFor(it.title) }
+
+    /** Retitles the sketch so it drives [wall] in 3D, keeping the old name after the wall when it doesn't clash. */
+    fun linkToWall(wall: com.vk.interiornotes.design.Wall) {
+        val current = item ?: return
+        val base = SketchSync.titleFor(wall)
+        val old = current.title.trim()
+        val combined = "$base – $old"
+        val title = if (old.isNotEmpty() && SketchSync.wallFor(old) == null && SketchSync.wallFor(combined) == wall) combined else base
+        updateDetails(title, current.notes)
+        message = "Linked to ${base}; this sketch now drives that wall in 3D"
+    }
+
     fun updateDetails(title: String, notes: String) {
         val current = item ?: return
         item = current.copy(title = title.ifBlank { current.title }, notes = notes)

@@ -54,7 +54,7 @@ object ProjectSummary {
             sb.append("\n*Rough estimate*\n")
             estimate.lines.forEach {
                 sb.append("• ").append(it.room).append(" – ").append(it.label).append(": ")
-                    .append("%.1f".format(it.sqft)).append(" sq.ft × ").append(estimate.money(it.rate))
+                    .append(it.qtyLong).append(" × ").append(estimate.money(it.rate))
                     .append(" = ").append(estimate.money(it.amount)).append('\n')
             }
             sb.append("*Total: ").append(estimate.money(estimate.total)).append("* (approx., excl. taxes)\n")

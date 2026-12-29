@@ -74,6 +74,23 @@ class Prefs(private val context: Context) {
         get() = normalizeAiModel(sp.getString("ai_model", null))
         set(value) = sp.edit().putString("ai_model", normalizeAiModel(value)).apply()
 
+    /** Per-piece prices ("Side table" = 4500) for items priced by count rather than by sq.ft. */
+    var unitRates: Map<String, Double>
+        get() = (sp.getString("unit_rate_card", null) ?: "").lines().mapNotNull { line ->
+            val i = line.lastIndexOf('=')
+            if (i <= 0) null else line.substring(i + 1).trim().toDoubleOrNull()?.let { line.substring(0, i).trim() to it }
+        }.toMap()
+        set(value) = sp.edit().putString("unit_rate_card", value.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply()
+
+    /** Folder (document tree URI) for the daily automatic backup; null when switched off. */
+    var autoBackupTree: String?
+        get() = sp.getString("auto_backup_tree", null)
+        set(value) = sp.edit().putString("auto_backup_tree", value).apply()
+
+    var lastAutoBackupError: String?
+        get() = sp.getString("auto_backup_error", null)
+        set(value) = sp.edit().putString("auto_backup_error", value).apply()
+
     var lastBackupAt: Long?
         get() = sp.getLong("last_backup_at", 0L).takeIf { it > 0L }
         set(value) = sp.edit().putLong("last_backup_at", value ?: 0L).apply()

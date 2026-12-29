@@ -50,9 +50,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.vk.interiornotes.data.Payment
+import com.vk.interiornotes.data.ProjectMoney
+import com.vk.interiornotes.data.QuoteVersion
 import com.vk.interiornotes.data.SITE_CHECKLIST
+import com.vk.interiornotes.util.CutList
 import com.vk.interiornotes.util.Estimate
 import com.vk.interiornotes.util.RATE_PRESETS
+import com.vk.interiornotes.util.UNIT_RATE_PRESETS
 
 @Composable
 fun ChecklistDialog(
@@ -210,7 +215,7 @@ fun EstimateDialog(estimate: Estimate?, onDismiss: () -> Unit, onEditRates: () -
                                 Column(Modifier.weight(1f)) {
                                     Text("${l.room} – ${l.label}", style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("%.1f sq.ft × %s".format(l.sqft, estimate.money(l.rate)) + "  •  ${l.item}",
+                                    Text("${l.qtyLong} × ${estimate.money(l.rate)}" + "  •  ${l.item}",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(estimate.money(l.amount), fontWeight = FontWeight.SemiBold)
@@ -235,54 +240,268 @@ fun EstimateDialog(estimate: Estimate?, onDismiss: () -> Unit, onEditRates: () -
 @Composable
 fun RateCardDialog(
     initialRates: Map<String, Double>,
+    initialUnitRates: Map<String, Double>,
     initialCurrency: String,
     onDismiss: () -> Unit,
-    onSave: (Map<String, Double>, String) -> Unit,
+    onSave: (Map<String, Double>, Map<String, Double>, String) -> Unit,
 ) {
-    val labels = remember { (RATE_PRESETS + initialRates.keys.filter { k -> RATE_PRESETS.none { it.equals(k, true) } }) }
+    fun fmt(v: Double?) = v?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: ""
+    val labels = remember { mutableStateListOf<String>().apply { addAll(RATE_PRESETS + initialRates.keys.filter { k -> RATE_PRESETS.none { it.equals(k, true) } }) } }
     val values = remember {
         mutableStateMapOf<String, String>().apply {
-            labels.forEach { l ->
-                val v = initialRates.entries.firstOrNull { it.key.equals(l, true) }?.value
-                put(l, v?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
-            }
+            labels.forEach { l -> put(l, fmt(initialRates.entries.firstOrNull { it.key.equals(l, true) }?.value)) }
+        }
+    }
+    val unitLabels = remember {
+        mutableStateListOf<String>().apply { addAll(UNIT_RATE_PRESETS + initialUnitRates.keys.filter { k -> UNIT_RATE_PRESETS.none { it.equals(k, true) } }) }
+    }
+    val unitValues = remember {
+        mutableStateMapOf<String, String>().apply {
+            unitLabels.forEach { l -> put(l, fmt(initialUnitRates.entries.firstOrNull { it.key.equals(l, true) }?.value)) }
         }
     }
     var currency by remember { mutableStateOf(initialCurrency) }
+    var newName by remember { mutableStateOf("") }
+    var newPerPiece by remember { mutableStateOf(false) }
+
+    @Composable
+    fun RateRow(l: String, v: String, suffix: String, onChange: (String) -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(l, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(
+                value = v,
+                onValueChange = onChange,
+                isError = v.isNotBlank() && decimalOrNull(v) == null,
+                placeholder = { Text("0") },
+                prefix = { Text(currency) },
+                suffix = { Text(suffix, style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.width(150.dp),
+            )
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rate card (per sq.ft)") },
+        title = { Text("Rate card") },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Shapes labelled with these names are priced by their measured sq.ft.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(currency, { currency = it }, label = { Text("Currency") }, singleLine = true,
                     isError = currency.trim().length > 4, modifier = Modifier.width(120.dp))
-                labels.forEach { l ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(l, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        val v = values[l] ?: ""
-                        OutlinedTextField(
-                            value = v,
-                            onValueChange = { values[l] = it },
-                            isError = v.isNotBlank() && decimalOrNull(v) == null,
-                            placeholder = { Text("0") },
-                            prefix = { Text(currency) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.width(140.dp),
-                        )
-                    }
+                Text("Per sq.ft", fontWeight = FontWeight.SemiBold)
+                Text("Shapes and 3D units with these names are priced by their measured sq.ft.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                labels.forEach { l -> RateRow(l, values[l] ?: "", "/sq.ft") { values[l] = it } }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Per piece", fontWeight = FontWeight.SemiBold)
+                Text("Priced by count (e.g. 2 side tables). A per-piece rate with the exact same name wins over sq.ft.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                unitLabels.forEach { l -> RateRow(l, unitValues[l] ?: "", "/pc") { unitValues[l] = it } }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Add your own item", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(newName, { newName = it }, label = { Text("Name, e.g. Bar unit") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(!newPerPiece, { newPerPiece = false }, label = { Text("Per sq.ft") })
+                    androidx.compose.material3.FilterChip(newPerPiece, { newPerPiece = true }, label = { Text("Per piece") })
+                    TextButton(enabled = newName.isNotBlank(), onClick = {
+                        val n = newName.trim()
+                        if (newPerPiece) { if (unitLabels.none { it.equals(n, true) }) { unitLabels += n; unitValues[n] = "" } }
+                        else if (labels.none { it.equals(n, true) }) { labels += n; values[n] = "" }
+                        newName = ""
+                    }) { Text("Add") }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 val rates = values.mapNotNull { (k, v) -> decimalOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
-                onSave(rates, currency.trim().take(4))
+                val units = unitValues.mapNotNull { (k, v) -> decimalOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
+                onSave(rates, units, currency.trim().take(4))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private val payDateFmt = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+
+/** Money received vs. the quotation total, with milestone-wise status. [total] is the latest quotation's grand total. */
+@Composable
+fun PaymentsDialog(
+    payments: List<Payment>,
+    total: Double,
+    totalSource: String,
+    terms: String,
+    money: (Double) -> String,
+    onDismiss: () -> Unit,
+    onChange: (List<Payment>) -> Unit,
+) {
+    val list = remember { mutableStateListOf<Payment>().apply { addAll(payments.sortedBy { it.date }) } }
+    var amount by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("UPI") }
+    var note by remember { mutableStateOf("") }
+    val received = list.sumOf { it.amount }
+    val balance = total - received
+    AlertDialog(
+        onDismissRequest = { onChange(list.toList()); onDismiss() },
+        title = { Text("Payments") },
+        text = {
+            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Received", style = MaterialTheme.typography.labelMedium)
+                        Text(money(received), fontWeight = FontWeight.Bold, color = Color(0xFF2B8A3E))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Balance", style = MaterialTheme.typography.labelMedium)
+                        Text(money(balance), fontWeight = FontWeight.Bold,
+                            color = if (balance > 0.5) MaterialTheme.colorScheme.error else Color(0xFF2B8A3E))
+                    }
+                }
+                Text("Total ${money(total)} • $totalSource", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val status = ProjectMoney.milestoneStatus(terms, total, received)
+                if (status.isNotEmpty() && total > 0) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("Milestones", fontWeight = FontWeight.SemiBold)
+                    status.forEach { (label, due, covered) ->
+                        val mark = when { covered >= due - 0.5 -> "✓"; covered > 0 -> "◐"; else -> "○" }
+                        Row(Modifier.fillMaxWidth()) {
+                            Text("$mark  $label", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(if (covered >= due - 0.5) money(due) else "${money(covered)} / ${money(due)}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Add payment", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    amount, { amount = it }, label = { Text("Amount") }, singleLine = true,
+                    isError = amount.isNotBlank() && decimalOrNull(amount) == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("UPI", "Cash", "Bank", "Cheque").forEach { m ->
+                        androidx.compose.material3.FilterChip(mode == m, { mode = m }, label = { Text(m) })
+                    }
+                }
+                OutlinedTextField(note, { note = it }, label = { Text("Note (e.g. Booking advance)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                TextButton(
+                    enabled = (decimalOrNull(amount) ?: 0.0) > 0,
+                    onClick = {
+                        list += Payment(amount = decimalOrNull(amount) ?: 0.0, mode = mode, note = note.trim())
+                        amount = ""; note = ""
+                    },
+                ) { Text("Add payment") }
+                if (list.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("History", fontWeight = FontWeight.SemiBold)
+                    list.sortedByDescending { it.date }.forEach { p ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(money(p.amount), fontWeight = FontWeight.SemiBold)
+                                Text(listOf(payDateFmt.format(java.util.Date(p.date)), p.mode, p.note).filter { it.isNotBlank() }.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { list.removeAll { it.id == p.id } }) { Text("Remove") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onChange(list.toList()); onDismiss() }) { Text("Done") } },
+    )
+}
+
+/** Every quotation generated for the project, newest first. */
+@Composable
+fun QuoteHistoryDialog(
+    versions: List<QuoteVersion>,
+    money: (Double) -> String,
+    onOpen: (QuoteVersion) -> Unit,
+    onShare: (QuoteVersion) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quotation history") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (versions.isEmpty()) Text("No quotations yet. Each time you generate a Quotation PDF, a copy is kept here.")
+                val sorted = versions.sortedByDescending { it.number }
+                sorted.forEachIndexed { idx, q ->
+                    val prev = sorted.getOrNull(idx + 1)
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Version ${q.number}" + if (idx == 0) "  (latest)" else "", fontWeight = FontWeight.SemiBold)
+                                Text(payDateFmt.format(java.util.Date(q.createdAt)), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(money(q.total), fontWeight = FontWeight.Bold)
+                        }
+                        val diff = prev?.let { q.total - it.total }
+                        Text(
+                            buildString {
+                                append("Subtotal ${money(q.subtotal)}")
+                                if (q.discountPct > 0) append(" • −${"%.1f".format(q.discountPct)}%")
+                                if (q.gstPct > 0) append(" • GST ${"%.1f".format(q.gstPct)}%")
+                                if (diff != null && prev != null && kotlin.math.abs(diff) >= 1) append(if (diff > 0) " • +${money(diff)} vs v${prev.number}" else " • −${money(-diff)} vs v${prev.number}")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row {
+                            TextButton(onClick = { onOpen(q) }) { Text("Open") }
+                            TextButton(onClick = { onShare(q) }) { Text("Share") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+fun CutListDialog(cut: CutList?, onShare: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Material & cut list") },
+        text = {
+            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when {
+                    cut == null -> Text("Calculating…")
+                    cut.isEmpty -> Text("No carpentry units yet. Add wardrobes, lofts or custom units in a room's 3D design (or draw them on the wall sketches).")
+                    else -> {
+                        Text("Estimated from the 3D designs. 18 mm ply unless marked back (8 mm); sizes in mm.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("18 mm ply: ${cut.boardSheets} sheets (8×4)", fontWeight = FontWeight.SemiBold)
+                        Text("8 mm back ply: ${cut.backSheets} sheets", fontWeight = FontWeight.SemiBold)
+                        Text("Laminate: ${cut.laminateSheets} sheets • Edge band: ${cut.edgeBandM} m")
+                        Text("Hinges: ${cut.hinges} • Handles: ${cut.handles}" + if (cut.channels > 0) " • Channels: ${cut.channels}" else "")
+                        Text("Includes ~10% wastage.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        cut.panels.groupBy { it.room to it.unit }.forEach { (key, ps) ->
+                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                            Text("${key.first} – ${key.second}", fontWeight = FontWeight.SemiBold)
+                            ps.forEach { p ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    Text(p.part + if (p.back) " (8 mm)" else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    Text("${p.lengthMm} × ${p.widthMm}  ×${p.qty}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onShare, enabled = cut?.isEmpty == false) { Text("Share") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 

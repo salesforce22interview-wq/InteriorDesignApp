@@ -15,9 +15,17 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Payments
+import com.vk.interiornotes.data.ProjectMoney
+import com.vk.interiornotes.data.QuoteVersion
 import com.vk.interiornotes.data.SITE_CHECKLIST
+import com.vk.interiornotes.design.RoomDesign
+import com.vk.interiornotes.util.CutList
 import com.vk.interiornotes.util.Estimate
 import com.vk.interiornotes.util.Estimator
+import com.vk.interiornotes.util.QuoteStore
 import com.vk.interiornotes.util.ProjectSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,6 +133,9 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showQuotation by remember { mutableStateOf(false) }
     var showStage by remember { mutableStateOf(false) }
     var importPlan by remember { mutableStateOf(false) }
+    var showPayments by remember { mutableStateOf(false) }
+    var showQuotes by remember { mutableStateOf(false) }
+    var showCutList by remember { mutableStateOf(false) }
     var ratesVersion by remember { mutableIntStateOf(0) }
     val estimate by produceState<Estimate?>(null, project?.updatedAt, ratesVersion) {
         value = withContext(Dispatchers.IO) { Estimator.forProject(repo, container.prefs, projectId) }
@@ -215,6 +226,23 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         Icons.Default.Checklist, "Execution stage",
                         p.executionStage.label,
                     ) { showStage = true }
+                    val paid = ProjectMoney.payments(p.payments).sumOf { it.amount }
+                    val bill = billTotal(p, est)
+                    ToolCard(
+                        Icons.Default.Payments, "Payments",
+                        when {
+                            est == null -> "…"
+                            paid == 0.0 -> "None received"
+                            else -> "Bal ${est.money(bill - paid)}"
+                        },
+                        highlight = paid > 0 && bill - paid <= 0.5,
+                    ) { showPayments = true }
+                    val versions = ProjectMoney.quotes(p.quoteVersions)
+                    ToolCard(
+                        Icons.Default.History, "Quote history",
+                        if (versions.isEmpty()) "No versions yet" else "${versions.size} version${if (versions.size == 1) "" else "s"}",
+                    ) { showQuotes = true }
+                    ToolCard(Icons.Default.ContentCut, "Cut list", "Ply, laminate, hardware") { showCutList = true }
                 }
             }
             val list = areas
@@ -309,10 +337,12 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     if (showRates) {
         RateCardDialog(
             initialRates = container.prefs.rates,
+            initialUnitRates = container.prefs.unitRates,
             initialCurrency = container.prefs.currency,
             onDismiss = { showRates = false },
-            onSave = { rates, currency ->
+            onSave = { rates, units, currency ->
                 container.prefs.rates = rates
+                container.prefs.unitRates = units
                 container.prefs.currency = currency
                 showRates = false
                 ratesVersion++
@@ -338,6 +368,53 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                     else Toast.makeText(context, "Could not create quotation PDF", Toast.LENGTH_SHORT).show()
                 }
             },
+        )
+    }
+    if (showPayments && current != null) {
+        val est = estimate
+        val hasQuote = ProjectMoney.quotes(current.quoteVersions).isNotEmpty()
+        PaymentsDialog(
+            payments = ProjectMoney.payments(current.payments),
+            total = billTotal(current, est),
+            totalSource = if (hasQuote) "from latest quotation" else "from current estimate incl. GST",
+            terms = current.paymentTerms,
+            money = { est?.money(it) ?: "${container.prefs.currency}${Math.round(it)}" },
+            onDismiss = { showPayments = false },
+            onChange = { list ->
+                if (list != ProjectMoney.payments(current.payments)) scope.launch {
+                    repo.getProject(projectId)?.let { repo.saveProject(it.copy(payments = ProjectMoney.encodePayments(list))) }
+                }
+            },
+        )
+    }
+    if (showQuotes && current != null) {
+        fun fileOf(q: QuoteVersion) = File(QuoteStore.dir(context, projectId), q.fileName)
+        QuoteHistoryDialog(
+            versions = ProjectMoney.quotes(current.quoteVersions),
+            money = { estimate?.money(it) ?: "${container.prefs.currency}${Math.round(it)}" },
+            onOpen = { q ->
+                val f = fileOf(q)
+                if (f.exists()) runCatching { container.pdf.open(f) }.onFailure {
+                    Toast.makeText(context, "No PDF viewer found; use Share instead", Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(context, "That PDF is missing", Toast.LENGTH_SHORT).show()
+            },
+            onShare = { q ->
+                val f = fileOf(q)
+                if (f.exists()) container.pdf.share(f) else Toast.makeText(context, "That PDF is missing", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showQuotes = false },
+        )
+    }
+    if (showCutList && current != null) {
+        val cut by produceState<CutList?>(null) {
+            value = withContext(Dispatchers.IO) {
+                CutList.from(repo.listAreas(projectId).mapNotNull { a -> RoomDesign.fromJson(a.design)?.let { a.name to it } })
+            }
+        }
+        CutListDialog(
+            cut = cut,
+            onShare = { cut?.let { ProjectSummary.shareText(context, it.toText(current.name)) } },
+            onDismiss = { showCutList = false },
         )
     }
     if (showStage && current != null) {
@@ -371,6 +448,11 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
         )
     }
 }
+
+/** What the client owes: the latest quotation's grand total, or the live estimate with discount and GST. */
+private fun billTotal(p: ProjectEntity, est: Estimate?): Double =
+    ProjectMoney.quotes(p.quoteVersions).maxByOrNull { it.number }?.total
+        ?: est?.grandTotal(p.discountPct, p.gstPct) ?: 0.0
 
 @Composable
 private fun ProjectInfoCard(p: ProjectEntity, onEdit: () -> Unit) {

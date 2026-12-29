@@ -1,6 +1,7 @@
 package com.vk.interiornotes.util
 
 import com.vk.interiornotes.data.Repository
+import com.vk.interiornotes.design.FurnitureKind
 import com.vk.interiornotes.design.RoomDesign
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.ShapeEl
@@ -13,47 +14,93 @@ val RATE_PRESETS = listOf(
     "Shoe Rack", "Pooja Unit", "Partition", "Bed", "False Ceiling", "Wall Panelling", "Custom Unit",
 )
 
-data class EstimateLine(val room: String, val item: String, val label: String, val sqft: Double, val rate: Double) {
-    val amount: Double get() = sqft * rate
+/** Things usually priced per piece rather than by area. */
+val UNIT_RATE_PRESETS = listOf("Side Table", "Mirror", "Sofa", "Bookshelf", "Window Seating", "Light Point", "Handle")
+
+/** A priced line: by area when [qty] is 0, otherwise [qty] pieces at [rate] each. */
+data class EstimateLine(
+    val room: String,
+    val item: String,
+    val label: String,
+    val sqft: Double,
+    val rate: Double,
+    val qty: Int = 0,
+) {
+    val perUnit: Boolean get() = qty > 0
+    val amount: Double get() = if (perUnit) qty * rate else sqft * rate
+    /** "2 nos" or "24.5" (sq.ft), for the quantity column. */
+    val qtyText: String get() = if (perUnit) "$qty nos" else "%.1f".format(sqft)
+    val qtyLong: String get() = if (perUnit) "$qty nos" else "%.1f sq.ft".format(sqft)
 }
 
 data class Estimate(val lines: List<EstimateLine>, val currency: String) {
     val total: Double get() = lines.sumOf { it.amount }
-    val totalSqft: Double get() = lines.sumOf { it.sqft }
+    val totalSqft: Double get() = lines.filterNot { it.perUnit }.sumOf { it.sqft }
     val isEmpty: Boolean get() = lines.isEmpty()
     fun money(v: Double): String = currency + moneyFormat.format(Math.round(v))
+
+    /** Subtotal after discount, plus GST; the figure printed as "Grand Total" on the quotation. */
+    fun grandTotal(discountPct: Double, gstPct: Double): Double {
+        val afterDiscount = total * (1.0 - discountPct.coerceIn(0.0, 100.0) / 100.0)
+        return afterDiscount * (1.0 + gstPct.coerceIn(0.0, 100.0) / 100.0)
+    }
 }
 
 private val moneyFormat: NumberFormat = NumberFormat.getIntegerInstance(Locale("en", "IN"))
 
 object Estimator {
 
-    /** Rough estimate: every labelled, measured 4-sided shape whose label has a rate. */
+    /**
+     * Rough estimate: every labelled sketch shape and 3D item whose name is on the rate card. A per-piece rate with
+     * exactly the same name wins over a per-sq.ft rate; otherwise sq.ft pricing is used when the shape is measured.
+     */
     suspend fun forProject(repo: Repository, prefs: Prefs, projectId: Long): Estimate {
         val rates = prefs.rates.mapKeys { it.key.lowercase() }
+        val unitRates = prefs.unitRates.filterValues { it > 0 }.mapKeys { it.key.lowercase() }
         val lines = mutableListOf<EstimateLine>()
         for (area in repo.listAreas(projectId)) {
+            val roomLines = mutableListOf<EstimateLine>()
+            fun add(item: String, label: String, sqft: Double?, vararg fallbacks: String) {
+                val names = listOf(label) + fallbacks
+                val exactUnit = names.firstNotNullOfOrNull { unitRates[it.lowercase().trim()] }
+                val areaRate = if (sqft != null) names.firstNotNullOfOrNull { rateFor(it, rates) } else null
+                when {
+                    exactUnit != null -> roomLines += EstimateLine(area.name, item, label, 0.0, exactUnit, qty = 1)
+                    areaRate != null && sqft != null -> roomLines += EstimateLine(area.name, item, label, sqft, areaRate)
+                    else -> names.firstNotNullOfOrNull { rateFor(it, unitRates) }?.let {
+                        roomLines += EstimateLine(area.name, item, label, 0.0, it, qty = 1)
+                    }
+                }
+            }
             for (item in repo.listRequirements(area.id)) {
                 if (item.isReference) continue
                 for (el in Drawing.fromJson(item.drawingJson).elements) {
                     val s = el as? ShapeEl ?: continue
                     if (s.label.isBlank()) continue
-                    val rate = rateFor(s.label, rates) ?: continue
-                    val sqft = s.areaSqFt() ?: continue
-                    lines += EstimateLine(area.name, item.title, s.label, sqft, rate)
+                    add(item.title, s.label, s.areaSqFt())
                 }
             }
             // Furniture placed in the 3D design, unless the same unit was already measured on a sketch.
-            val sketched = lines.filter { it.room == area.name }.map { it.label.lowercase() }
+            val sketched = roomLines.map { it.label.lowercase() }
             RoomDesign.fromJson(area.design)?.items?.forEach { d ->
                 if (d.fromSketch) return@forEach
-                val label = if (d.kind == com.vk.interiornotes.design.FurnitureKind.CUSTOM) d.displayName else d.kind.rateLabel
+                val label = if (d.kind == FurnitureKind.CUSTOM) d.displayName else d.kind.rateLabel
                 if (sketched.any { it.contains(label.lowercase()) }) return@forEach
-                val rate = rateFor(label, rates) ?: rateFor(d.kind.rateLabel, rates) ?: return@forEach
-                lines += EstimateLine(area.name, "3D design", label, d.sqft, rate)
+                add("3D design", label, d.sqft, d.kind.rateLabel)
             }
+            lines += mergePieces(roomLines)
         }
         return Estimate(lines, prefs.currency)
+    }
+
+    /** Collapses identical per-piece lines in one room into "3 × Side Table". */
+    private fun mergePieces(lines: List<EstimateLine>): List<EstimateLine> {
+        val out = mutableListOf<EstimateLine>()
+        for (l in lines) {
+            val i = if (l.perUnit) out.indexOfFirst { it.perUnit && it.item == l.item && it.label.equals(l.label, true) && it.rate == l.rate } else -1
+            if (i >= 0) out[i] = out[i].copy(qty = out[i].qty + l.qty) else out += l
+        }
+        return out
     }
 
     private fun rateFor(label: String, rates: Map<String, Double>): Double? {

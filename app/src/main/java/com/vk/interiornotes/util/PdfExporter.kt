@@ -15,6 +15,8 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import com.vk.interiornotes.data.AreaEntity
 import com.vk.interiornotes.data.ProjectEntity
+import com.vk.interiornotes.data.ProjectMoney
+import com.vk.interiornotes.data.QuoteVersion
 import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.data.RequirementEntity
 import com.vk.interiornotes.data.SITE_CHECKLIST
@@ -100,13 +102,15 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
     suspend fun exportQuotation(projectId: Long): File? {
         val project = repo.getProject(projectId) ?: return null
         val estimate = Estimator.forProject(repo, prefs, projectId)
+        val previous = ProjectMoney.quotes(project.quoteVersions)
+        val version = (previous.maxOfOrNull { it.number } ?: 0) + 1
         val brand = BrandingPainter(prefs.branding, 1f)
         val doc = PdfDocument()
         val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
         val c = page.canvas
 
         var y = brand.drawHeader(c, margin, margin - 8f, pageW - 2 * margin) + 22f
-        c.drawText("QUOTATION", margin, y, bigTitlePaint)
+        c.drawText(if (version > 1) "QUOTATION (Rev. $version)" else "QUOTATION", margin, y, bigTitlePaint)
         val dateStr = "Date: " + dateFmt.format(Date())
         c.drawText(dateStr, pageW - margin - mutedPaint.measureText(dateStr), y, mutedPaint)
         y += 16f
@@ -118,7 +122,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         y += 18f
 
         val cols = floatArrayOf(margin, margin + 150f, margin + 300f, margin + 370f, pageW - margin)
-        listOf("Room", "Item", "Sq.ft", "Rate").forEachIndexed { i, h -> c.drawText(h, cols[i], y, headPaint) }
+        listOf("Room", "Item", "Qty", "Rate").forEachIndexed { i, h -> c.drawText(h, cols[i], y, headPaint) }
         val amtH = "Amount"
         c.drawText(amtH, cols[4] - headPaint.measureText(amtH), y, headPaint)
         y += 5f
@@ -134,7 +138,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 if (y > tableBottom) { c.drawText("… (more items)", margin, y, mutedPaint); y += 14f; break }
                 c.drawText(ellipsize(line.room, bodyPaint, 145f), cols[0], y, bodyPaint)
                 c.drawText(ellipsize(line.label, bodyPaint, 145f), cols[1], y, bodyPaint)
-                c.drawText("%.1f".format(line.sqft), cols[2], y, bodyPaint)
+                c.drawText(line.qtyText, cols[2], y, bodyPaint)
                 c.drawText(estimate.money(line.rate), cols[3], y, bodyPaint)
                 val amt = estimate.money(line.amount)
                 c.drawText(amt, cols[4] - bodyPaint.measureText(amt), y, bodyPaint)
@@ -182,9 +186,18 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         doc.finishPage(page)
         brand.recycle()
 
-        val file = File(exportDir(), "${safeName(project.name)}_quotation.pdf")
+        val file = File(exportDir(), "${safeName(project.name)}_quotation_v$version.pdf")
         FileOutputStream(file).use { doc.writeTo(it) }
         doc.close()
+
+        val kept = "Quote_v$version.pdf"
+        runCatching { file.copyTo(File(QuoteStore.dir(context, projectId), kept), overwrite = true) }.onSuccess {
+            val entry = QuoteVersion(
+                number = version, subtotal = subtotal, discountPct = project.discountPct, gstPct = project.gstPct,
+                total = grandTotal, fileName = kept,
+            )
+            repo.saveProject(project.copy(quoteVersions = ProjectMoney.encodeQuotes(previous + entry)))
+        }
         return file
     }
 
@@ -266,10 +279,19 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         return file to result.scaled
     }
 
+    fun open(file: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(view, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     fun share(file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val (mime, title) = when (file.extension.lowercase()) {
-            "pdf" -> "application/pdf" to "Share requirements PDF"
+            "pdf" -> "application/pdf" to if (file.name.contains("uote")) "Share quotation" else "Share requirements PDF"
             "dxf" -> "application/octet-stream" to "Share DXF drawing"
             "svg" -> "image/svg+xml" to "Share SVG drawing"
             "jpg" -> "image/jpeg" to if (file.name.contains("3D_design")) "Share 3D design" else "Share sketch image"
@@ -326,7 +348,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             c.drawText("Rough estimate", margin, y, headPaint)
             y += 14f
             val cols = floatArrayOf(margin, margin + 150f, margin + 300f, margin + 370f, pageW - margin)
-            listOf("Room", "Item", "Sq.ft", "Rate").forEachIndexed { i, h -> c.drawText(h, cols[i], y, mutedPaint) }
+            listOf("Room", "Item", "Qty", "Rate").forEachIndexed { i, h -> c.drawText(h, cols[i], y, mutedPaint) }
             val amtH = "Amount"
             c.drawText(amtH, cols[4] - mutedPaint.measureText(amtH), y, mutedPaint)
             y += 4f
@@ -336,7 +358,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
                 if (y > bottomLimit - 30f) { c.drawText("…", margin, y, bodyPaint); y += 12f; break }
                 c.drawText(ellipsize(line.room, bodyPaint, 145f), cols[0], y, bodyPaint)
                 c.drawText(ellipsize(line.label, bodyPaint, 145f), cols[1], y, bodyPaint)
-                c.drawText("%.1f".format(line.sqft), cols[2], y, bodyPaint)
+                c.drawText(line.qtyText, cols[2], y, bodyPaint)
                 c.drawText(estimate.money(line.rate), cols[3], y, bodyPaint)
                 val amt = estimate.money(line.amount)
                 c.drawText(amt, cols[4] - bodyPaint.measureText(amt), y, bodyPaint)

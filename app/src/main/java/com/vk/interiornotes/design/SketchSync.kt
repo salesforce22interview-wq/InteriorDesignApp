@@ -6,6 +6,7 @@ import com.vk.interiornotes.sketch.DimensionEl
 import com.vk.interiornotes.sketch.Drawing
 import com.vk.interiornotes.sketch.Element
 import com.vk.interiornotes.sketch.Geometry
+import com.vk.interiornotes.sketch.InkEl
 import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.sketch.Measurement
 import com.vk.interiornotes.sketch.Pt
@@ -109,13 +110,36 @@ object SketchSync {
 
     private fun isFurnitureOrOpening(label: String) = parseKind(label) != null || parseOpening(label) != null
 
+    /**
+     * A freehand pen loop that ends near where it started is read as a box (its bounding rectangle, same id), so
+     * units sketched by hand reach 3D too. Open scribbles stay ink. Photo traces are left alone: circles there
+     * usually mark site issues, not furniture.
+     */
+    fun inkLoopsAsBoxes(d: Drawing): Drawing {
+        if (d.elements.none { it is InkEl }) return d
+        return d.copy(elements = d.elements.map { el ->
+            val ink = el as? InkEl ?: return@map el
+            if (ink.points.size < 8) return@map el
+            val b = Geometry.bounds(ink.points)
+            val w = b[2] - b[0]
+            val h = b[3] - b[1]
+            if (w < 12f || h < 12f) return@map el
+            val first = ink.points.first()
+            val last = ink.points.last()
+            val gap = kotlin.math.hypot(last.x - first.x, last.y - first.y)
+            if (gap > max(w, h) * 0.2f) return@map el
+            ShapeEl(id = ink.id, points = Geometry.rect(Pt(b[0], b[1]), Pt(b[2], b[3])), closed = true)
+        })
+    }
+
     fun wallSketch(
         r: RequirementEntity,
         wall: Wall,
         fallbackWidthMm: Float = 3600f,
         fallbackHeightMm: Float = 2900f,
     ): WallSketch? {
-        val d = Drawing.fromJson(r.drawingJson)
+        val raw = Drawing.fromJson(r.drawingJson)
+        val d = if (r.photoPath == null) inkLoopsAsBoxes(raw) else raw
         val shapes = d.elements.filterIsInstance<ShapeEl>().filter { it.closed && it.points.size >= 3 }
         if (shapes.isEmpty()) return null
         // The wall outline: the biggest box that isn't furniture and is clearly the wall (large, measured, labelled

@@ -105,6 +105,7 @@ import com.vk.interiornotes.design.formatLen
 import com.vk.interiornotes.design.parseHexColor
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.verticalScroll
 import kotlin.math.roundToInt
 
 private val SUGGESTIONS = listOf(

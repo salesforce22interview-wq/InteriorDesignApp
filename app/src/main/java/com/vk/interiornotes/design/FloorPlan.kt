@@ -656,8 +656,26 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
             }
         }
         val planArea = existing.firstOrNull { it.name.equals("Floor plan", true) }?.id ?: repo.addArea(projectId, "Floor plan")
-        val reqId = repo.createRequirement(planArea, photoPath, planDrawing(rooms, w, h, unit))
-        repo.getRequirement(reqId)?.let { repo.updateRequirement(it.copy(title = "Floor plan")) }
+        val samePlan = repo.listRequirements(planArea).firstOrNull { it.photoPath == photoPath }
+        if (samePlan != null) {
+            val fresh = planDrawing(rooms, w, h, unit)
+            val kept = Drawing.fromJson(samePlan.drawingJson).elements.filter { old ->
+                val label = (old as? ShapeEl)?.label.orEmpty()
+                rooms.none { sameRoom(it.name, label) }
+            }
+            repo.updateRequirement(samePlan.copy(drawingJson = fresh.copy(elements = kept + fresh.elements).toJson(), updatedAt = System.currentTimeMillis()))
+        } else {
+            val reqId = repo.createRequirement(planArea, photoPath, planDrawing(rooms, w, h, unit))
+            repo.getRequirement(reqId)?.let { repo.updateRequirement(it.copy(title = "Floor plan")) }
+        }
         return created to updated
+    }
+
+    /** The most recent floor plan image saved in the project's "Floor plan" room, so it can be read again without re-uploading. */
+    suspend fun savedPlanPhoto(repo: Repository, projectId: Long): String? {
+        val planArea = repo.listAreas(projectId).firstOrNull { it.name.equals("Floor plan", true) } ?: return null
+        return repo.listRequirements(planArea.id)
+            .filter { !it.photoPath.isNullOrBlank() && java.io.File(it.photoPath).exists() }
+            .maxByOrNull { it.updatedAt }?.photoPath
     }
 }

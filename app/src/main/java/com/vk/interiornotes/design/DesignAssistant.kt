@@ -1,6 +1,6 @@
 package com.vk.interiornotes.design
 
-import com.vk.interiornotes.util.GeminiClient
+import com.vk.interiornotes.util.AiClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -10,8 +10,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.roundToInt
 
-/** Hybrid: Gemini understands free-form requests when online; the offline phrase parser is the fallback. */
-class DesignAssistant(private val gemini: GeminiClient) {
+/** Hybrid: Gemini (or Grok as backup) understands free-form requests when online; the offline phrase parser is the fallback. */
+class DesignAssistant(private val gemini: AiClient) {
 
     data class Reply(val design: RoomDesign, val messages: List<String>, val usedAi: Boolean, val note: String?)
 
@@ -39,12 +39,12 @@ class DesignAssistant(private val gemini: GeminiClient) {
             note = if (res != null) res.reply.ifBlank { null }
             else "AI: ${ai.exceptionOrNull()?.message ?: "failed"}. Used offline mode."
         } else if (imageBytes != null) {
-            return Reply(design, emptyList(), usedAi = false, note = "Reference photos need a Gemini API key in My business → AI design assistant.")
+            return Reply(design, emptyList(), usedAi = false, note = "Reference photos need a Gemini or Grok API key in My business → AI design assistant.")
         }
         val commands = DesignPhraseParser.parse(text, design)
         if (commands.isEmpty()) {
             val hint = if (gemini.enabled) "" else
-                " Offline mode only knows furniture words (wardrobe, bed, loft, side table, dresser). Add a Gemini key in My business for free-form requests."
+                " Offline mode only knows furniture words (wardrobe, bed, loft, side table, dresser). Add a Gemini or Grok key in My business for free-form requests."
             return Reply(design, emptyList(), usedAi = false,
                 note = (note?.let { "$it " } ?: "") + "Didn't understand \"$text\"." + hint)
         }

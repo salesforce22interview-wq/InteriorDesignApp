@@ -1,5 +1,6 @@
 package com.vk.interiornotes.ui.project
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -12,6 +13,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,9 +46,9 @@ private class PlanRead(
 )
 
 /**
- * Pick a floor plan image → clean it up (black bands) and read its walls and printed text on the device → the user
- * drags a box around each room (snapped to the walls; doors, windows, name and size found inside) and fixes
- * anything → rooms are created with exact sizes for the 3D design. "Try AI" reads the whole plan with Gemini instead.
+ * Pick a floor plan image (or reuse the one saved in the project) → with a Gemini or Grok key, AI reads every room at
+ * once and the user just reviews them; without a key (or when AI fails) the user drags a box around each room
+ * (snapped to the walls; doors, windows, name and size found inside) → rooms are created with exact sizes for 3D.
  */
 @Composable
 fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
@@ -71,28 +73,39 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
      * missing or out of free requests for today. Short waits and retries cover the per-minute limit.
      */
     suspend fun ask(prompt: String, images: List<ByteArray>): String {
-        val models = listOf(PLAN_MODEL, container.prefs.aiModel).distinct()
         var last: Exception? = null
-        for (model in models) {
-            var attempt = 0
-            while (true) {
-                try {
-                    return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 150_000, model = model)
-                } catch (e: GeminiClient.AiException) {
-                    last = e
-                    val nextModel = e.daily || e.code == 404 || e.code == 400 || e.code == 403
-                    if (nextModel || ++attempt > 2) break
-                    say("Gemini is busy, trying again…")
-                    delay(if (e.code == 429) 15_000L else 4_000L)
+        if (container.ai.geminiEnabled) {
+            for (model in listOf(PLAN_MODEL, container.prefs.aiModel).distinct()) {
+                var attempt = 0
+                while (true) {
+                    try {
+                        return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 150_000, model = model)
+                    } catch (e: GeminiClient.AiException) {
+                        last = e
+                        val nextModel = e.daily || e.code == 404 || e.code == 400 || e.code == 403
+                        if (nextModel || ++attempt > 2) break
+                        say("Gemini is busy, trying again…")
+                        delay(if (e.code == 429) 15_000L else 4_000L)
+                    }
                 }
             }
         }
-        throw last ?: IllegalStateException("Gemini did not answer")
+        if (container.ai.grokEnabled) {
+            if (last != null) say("Gemini unavailable, asking Grok…")
+            try {
+                return container.ai.grok(prompt, images, timeoutMs = 150_000)
+            } catch (e: GeminiClient.AiException) {
+                throw if (last != null) GeminiClient.AiException("${last.message}. Grok backup: ${e.message}", e.code) else e
+            }
+        }
+        throw last ?: IllegalStateException("AI did not answer")
     }
 
-    fun runAiRead(path: String, initialW: Int, initialH: Int) {
-        if (!container.gemini.enabled) {
-            Toast.makeText(context, "Add a Gemini API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
+    /** Reads every room at once with AI; when that fails and [offline] is given, opens the manual review on it instead. */
+    fun runAiRead(path: String, initialW: Int, initialH: Int, offline: PlanRead? = null) {
+        if (!container.ai.enabled) {
+            Toast.makeText(context, "Add a Gemini or Grok API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
+            offline?.let { read = it }
             return
         }
         status = "Reading with AI…"
@@ -139,33 +152,75 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
             result.onSuccess { status = null; read = it }
                 .onFailure {
                     status = null
-                    Toast.makeText(context, "AI read failed: ${it.message}", Toast.LENGTH_LONG).show()
+                    if (offline != null) {
+                        read = offline
+                        Toast.makeText(context, "AI read failed (${it.message}). Drag a box around each room instead.", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(context, "AI read failed: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
         }
     }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) { onClose(); return@rememberLauncherForActivityResult }
+    /** Loads the plan for the offline review, then reads all rooms with AI when a key is set. */
+    fun loadPlan(source: suspend () -> Triple<String, Int, Int>) {
         status = "Preparing the plan…"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val imported = container.photos.import(uri, maxSide = 2400) ?: error("Could not read that image")
-                    val path = imported.path
-                    val (w, h) = PlanImage.trimDarkBorders(path) ?: (imported.width to imported.height)
+                    val (path, w, h) = source()
                     val mask = PlanVision.load(path)
                     val texts = runCatching { PlanOcr.read(path) }.getOrDefault(emptyList())
                     PlanRead(path, w, h, emptyList(), mask, texts)
                 }
             }
-            result.onSuccess { status = null; read = it }
-                .onFailure { fail("Floor plan: ${it.message}") }
+            result.onSuccess { base ->
+                status = null
+                if (container.ai.enabled) runAiRead(base.path, base.w, base.h, offline = base) else read = base
+            }.onFailure { fail("Floor plan: ${it.message}") }
         }
     }
 
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) { onClose(); return@rememberLauncherForActivityResult }
+        loadPlan {
+            val imported = container.photos.import(uri, maxSide = 2400) ?: error("Could not read that image")
+            val (w, h) = PlanImage.trimDarkBorders(imported.path) ?: (imported.width to imported.height)
+            Triple(imported.path, w, h)
+        }
+    }
+
+    var savedPlan by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(open) {
         if (!open) return@LaunchedEffect
-        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        val saved = withContext(Dispatchers.IO) { FloorPlan.savedPlanPhoto(container.repository, projectId) }
+        if (saved != null) savedPlan = saved
+        else pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    savedPlan?.let { saved ->
+        AlertDialog(
+            onDismissRequest = { savedPlan = null; onClose() },
+            title = { Text("Floor plan") },
+            text = { Text("Use the floor plan already saved in this project, or upload a different one?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    savedPlan = null
+                    loadPlan {
+                        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(saved, o)
+                        if (o.outWidth <= 0) error("The saved plan image is missing")
+                        Triple(saved, o.outWidth, o.outHeight)
+                    }
+                }) { Text("Use saved plan") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    savedPlan = null
+                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Upload new") }
+            },
+        )
     }
 
     status?.let { s ->
@@ -179,7 +234,8 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                         Text(s, Modifier.padding(start = 12.dp))
                     }
                     Text(
-                        "Runs on your device with no internet or API key. Next, drag a box around each room on the plan.",
+                        if (container.ai.enabled) "AI reads every room at once (Gemini, Grok as backup). If it can't, you can drag a box around each room."
+                        else "Runs on your device with no internet or API key. Next, drag a box around each room on the plan.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp),

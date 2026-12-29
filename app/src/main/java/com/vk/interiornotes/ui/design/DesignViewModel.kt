@@ -36,7 +36,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
     data class LogEntry(val text: String, val fromUser: Boolean, val ai: Boolean = false)
 
     private val repo = container.repository
-    private val assistant = DesignAssistant(container.gemini)
+    private val assistant = DesignAssistant(container.ai)
 
     var area by mutableStateOf<AreaEntity?>(null)
         private set
@@ -53,7 +53,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         private set
 
     val feet: Boolean = container.prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
-    val aiEnabled: Boolean get() = container.prefs.aiKey.isNotBlank()
+    val aiEnabled: Boolean get() = container.ai.enabled
 
     val selected: DesignItem? get() = design?.items?.firstOrNull { it.id == selectedId }
     val selectedOpening: Opening? get() = design?.openings?.firstOrNull { it.id == selectedId }

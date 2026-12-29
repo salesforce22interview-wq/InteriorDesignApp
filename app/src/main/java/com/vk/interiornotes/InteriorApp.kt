@@ -7,7 +7,9 @@ import androidx.compose.runtime.setValue
 import com.vk.interiornotes.data.AppDatabase
 import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.util.BackupManager
+import com.vk.interiornotes.util.AiClient
 import com.vk.interiornotes.util.GeminiClient
+import com.vk.interiornotes.util.GrokClient
 import com.vk.interiornotes.util.MapLinks
 import com.vk.interiornotes.util.PdfExporter
 import com.vk.interiornotes.util.PhotoStore
@@ -37,6 +39,8 @@ class AppContainer(app: Application) {
     val pdf = PdfExporter(app, repository, prefs)
     val backup = BackupManager(app, repository, prefs)
     val gemini = GeminiClient(prefs)
+    val grok = GrokClient(prefs)
+    val ai = AiClient(gemini, grok)
 
     /** A place shared from a maps app, waiting to be attached to a project. */
     var sharedPlace by mutableStateOf<SharedPlace?>(null)

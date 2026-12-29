@@ -43,6 +43,10 @@ data class ProjectEntity(
     val payments: String = "",
     /** Every quotation generated, as JSON (see [ProjectMoney.quotes]). */
     val quoteVersions: String = "",
+    /** Handover snag / punch list, as JSON (see [ProjectExecution.snags]). */
+    val snags: String = "",
+    /** Project tasks & deadline reminders, as JSON (see [ProjectExecution.tasks]). */
+    val tasks: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
@@ -123,16 +127,19 @@ data class AreaEntity(
     /** Client requirements for the room: comma-separated tags, material and budget tier. */
     val tags: String = "",
     val material: String = "",
+    /** Detailed ply, laminate shade code, edge band & hardware specs as JSON. */
+    val materialSpecs: String = "",
     val budget: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     /** Voice / AI room design (furniture layout) as JSON; null until the designer opens 3D design. */
     val design: String? = null,
 ) {
     val tagList: List<String> get() = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-    val hasRequirements: Boolean get() = tags.isNotBlank() || material.isNotBlank() || budget.isNotBlank() || notes.isNotBlank()
+    val hasRequirements: Boolean get() = tags.isNotBlank() || material.isNotBlank() || materialSpecs.isNotBlank() || budget.isNotBlank() || notes.isNotBlank()
     fun requirementSummary(): String = listOfNotNull(
         tagList.takeIf { it.isNotEmpty() }?.joinToString(", "),
         material.takeIf { it.isNotBlank() }?.let { "Material: $it" },
+        ProjectExecution.materialSpec(materialSpecs).summary().takeIf { it.isNotBlank() },
         budget.takeIf { it.isNotBlank() }?.let { "Budget: $it" },
         notes.takeIf { it.isNotBlank() },
     ).joinToString(" • ")

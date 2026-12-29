@@ -15,9 +15,12 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Payments
+import com.vk.interiornotes.data.ProjectExecution
 import com.vk.interiornotes.data.ProjectMoney
 import com.vk.interiornotes.data.QuoteVersion
 import com.vk.interiornotes.data.SITE_CHECKLIST
@@ -26,6 +29,7 @@ import com.vk.interiornotes.util.CutList
 import com.vk.interiornotes.util.Estimate
 import com.vk.interiornotes.util.Estimator
 import com.vk.interiornotes.util.QuoteStore
+import com.vk.interiornotes.util.TaskReminder
 import com.vk.interiornotes.util.ProjectSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -136,6 +140,8 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showPayments by remember { mutableStateOf(false) }
     var showQuotes by remember { mutableStateOf(false) }
     var showCutList by remember { mutableStateOf(false) }
+    var showSnags by remember { mutableStateOf(false) }
+    var showTasks by remember { mutableStateOf(false) }
     var ratesVersion by remember { mutableIntStateOf(0) }
     val estimate by produceState<Estimate?>(null, project?.updatedAt, ratesVersion) {
         value = withContext(Dispatchers.IO) { Estimator.forProject(repo, container.prefs, projectId) }
@@ -243,6 +249,28 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         if (versions.isEmpty()) "No versions yet" else "${versions.size} version${if (versions.size == 1) "" else "s"}",
                     ) { showQuotes = true }
                     ToolCard(Icons.Default.ContentCut, "Cut list", "Ply, laminate, hardware") { showCutList = true }
+                    val snags = ProjectExecution.snags(p.snags)
+                    val openSnags = snags.count { !it.done }
+                    ToolCard(
+                        Icons.Default.Build, "Snag list",
+                        when {
+                            snags.isEmpty() -> "None logged"
+                            openSnags == 0 -> "All fixed ✓"
+                            else -> "$openSnags open"
+                        },
+                        highlight = snags.isNotEmpty() && openSnags == 0,
+                    ) { showSnags = true }
+                    val tasks = ProjectExecution.tasks(p.tasks)
+                    val pendingTasks = tasks.count { !it.done }
+                    ToolCard(
+                        Icons.Default.EventNote, "Tasks & due",
+                        when {
+                            tasks.isEmpty() -> "Add reminders"
+                            pendingTasks == 0 -> "All done ✓"
+                            else -> "$pendingTasks pending"
+                        },
+                        highlight = tasks.isNotEmpty() && pendingTasks == 0,
+                    ) { showTasks = true }
                 }
             }
             val list = areas
@@ -415,6 +443,37 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             cut = cut,
             onShare = { cut?.let { ProjectSummary.shareText(context, it.toText(current.name)) } },
             onDismiss = { showCutList = false },
+        )
+    }
+    if (showSnags && current != null) {
+        SnagListDialog(
+            initial = ProjectExecution.snags(current.snags),
+            roomNames = areas.orEmpty().map { it.name },
+            photos = container.photos,
+            onShare = { list -> ProjectSummary.shareText(context, ProjectExecution.snagSummaryText(current.name, list)) },
+            onDismiss = { showSnags = false },
+            onChange = { list ->
+                if (list != ProjectExecution.snags(current.snags)) scope.launch {
+                    repo.getProject(projectId)?.let { repo.saveProject(it.copy(snags = ProjectExecution.encodeSnags(list))) }
+                }
+            },
+        )
+    }
+    if (showTasks && current != null) {
+        TasksDialog(
+            initial = ProjectExecution.tasks(current.tasks),
+            onDismiss = { showTasks = false },
+            onChange = { list ->
+                val old = ProjectExecution.tasks(current.tasks)
+                if (list != old) {
+                    val removedIds = old.map { it.id }.toSet() - list.map { it.id }.toSet()
+                    removedIds.forEach { TaskReminder.cancel(context, it) }
+                    TaskReminder.sync(context, current.name, list)
+                    scope.launch {
+                        repo.getProject(projectId)?.let { repo.saveProject(it.copy(tasks = ProjectExecution.encodeTasks(list))) }
+                    }
+                }
+            },
         )
     }
     if (showStage && current != null) {

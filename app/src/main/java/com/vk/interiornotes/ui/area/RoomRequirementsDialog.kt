@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.data.AreaEntity
 import com.vk.interiornotes.data.BUDGET_PRESETS
 import com.vk.interiornotes.data.MATERIAL_PRESETS
+import com.vk.interiornotes.data.MaterialSpec
+import com.vk.interiornotes.data.ProjectExecution
 import com.vk.interiornotes.data.ROOM_TAG_PRESETS
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -49,6 +51,12 @@ fun RoomRequirementsDialog(initial: AreaEntity, onDismiss: () -> Unit, onSave: (
     val tags = remember { mutableStateListOf<String>().apply { addAll(initial.tagList) } }
     var customTag by remember { mutableStateOf("") }
     var material by remember { mutableStateOf(initial.material) }
+    val initSpec = remember { ProjectExecution.materialSpec(initial.materialSpecs) }
+    var plyBrand by remember { mutableStateOf(initSpec.plyBrand) }
+    var laminateCode by remember { mutableStateOf(initSpec.laminateCode) }
+    var innerLaminate by remember { mutableStateOf(initSpec.innerLaminate) }
+    var edgeBand by remember { mutableStateOf(initSpec.edgeBand) }
+    var hardwareBrand by remember { mutableStateOf(initSpec.hardwareBrand) }
     var budget by remember { mutableStateOf(initial.budget) }
     var notes by remember { mutableStateOf(initial.notes) }
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -91,6 +99,52 @@ fun RoomRequirementsDialog(initial: AreaEntity, onDismiss: () -> Unit, onSave: (
                         FilterChip(selected = material == m, onClick = { material = if (material == m) "" else m }, label = { Text(m) })
                     }
                 }
+                Text("Material & laminate codes", style = MaterialTheme.typography.labelLarge)
+                OutlinedTextField(
+                    value = plyBrand,
+                    onValueChange = { plyBrand = it },
+                    label = { Text("Ply / board brand & grade") },
+                    placeholder = { Text("e.g. Century BWP 18mm, HDHMR") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = laminateCode,
+                    onValueChange = { laminateCode = it },
+                    label = { Text("Outer laminate / finish code") },
+                    placeholder = { Text("e.g. Merino 10123 SF, Royale Touche 1245") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = innerLaminate,
+                    onValueChange = { innerLaminate = it },
+                    label = { Text("Inner laminate") },
+                    placeholder = { Text("e.g. 0.8mm Off-White Frosty") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = edgeBand,
+                    onValueChange = { edgeBand = it },
+                    label = { Text("Edge banding") },
+                    placeholder = { Text("e.g. 2mm Rehau matching") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = hardwareBrand,
+                    onValueChange = { hardwareBrand = it },
+                    label = { Text("Hardware brand") },
+                    placeholder = { Text("e.g. Hettich soft-close, Ebco") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Text("Budget", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BUDGET_PRESETS.forEach { b ->
@@ -121,7 +175,22 @@ fun RoomRequirementsDialog(initial: AreaEntity, onDismiss: () -> Unit, onSave: (
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(initial.copy(tags = tags.joinToString(", "), material = material, budget = budget, notes = notes.trim()))
+                val spec = MaterialSpec(
+                    plyBrand = plyBrand.trim(),
+                    laminateCode = laminateCode.trim(),
+                    innerLaminate = innerLaminate.trim(),
+                    edgeBand = edgeBand.trim(),
+                    hardwareBrand = hardwareBrand.trim(),
+                )
+                onSave(
+                    initial.copy(
+                        tags = tags.joinToString(", "),
+                        material = material,
+                        materialSpecs = ProjectExecution.encodeMaterialSpec(spec),
+                        budget = budget,
+                        notes = notes.trim(),
+                    ),
+                )
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

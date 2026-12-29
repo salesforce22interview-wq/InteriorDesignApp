@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.vk.interiornotes.data.AreaEntity
 import com.vk.interiornotes.data.ProjectEntity
+import com.vk.interiornotes.data.ProjectExecution
 import com.vk.interiornotes.data.ProjectMoney
 import com.vk.interiornotes.data.Repository
 import com.vk.interiornotes.data.RequirementEntity
@@ -75,6 +76,8 @@ class BackupManager(
         val quoteTerms: String? = null,
         val payments: String = "",
         val quoteVersions: String = "",
+        val snags: String = "",
+        val tasks: String = "",
         val createdAt: Long = System.currentTimeMillis(),
         val updatedAt: Long = System.currentTimeMillis(),
         val areas: List<AreaDto> = emptyList(),
@@ -86,6 +89,7 @@ class BackupManager(
         val notes: String = "",
         val tags: String = "",
         val material: String = "",
+        val materialSpecs: String = "",
         val budget: String = "",
         val createdAt: Long = System.currentTimeMillis(),
         val design: String? = null,
@@ -126,6 +130,11 @@ class BackupManager(
                 val f = File(QuoteStore.dir(context, p.id), q.fileName)
                 if (f.exists()) filesToPack["quotes/${p.createdAt}_${q.fileName}"] = f
             }
+            for (snag in ProjectExecution.snags(p.snags)) {
+                snag.photoPath?.let { File(it) }?.takeIf { it.exists() }?.let { f ->
+                    filesToPack["photos/${f.name}"] = f
+                }
+            }
             val areas = repo.listAreas(p.id).map { a ->
                 val items = repo.listRequirements(a.id).map { r ->
                     val photoName = r.photoPath?.let { File(it) }?.takeIf { it.exists() }?.let { f ->
@@ -144,7 +153,7 @@ class BackupManager(
                 }
                 AreaDto(
                     name = a.name, notes = a.notes, tags = a.tags, material = a.material,
-                    budget = a.budget, createdAt = a.createdAt, design = a.design, items = items,
+                    materialSpecs = a.materialSpecs, budget = a.budget, createdAt = a.createdAt, design = a.design, items = items,
                 )
             }
             ProjectDto(
@@ -155,6 +164,7 @@ class BackupManager(
                 status = p.status, stage = p.stage, discountPct = p.discountPct, gstPct = p.gstPct,
                 paymentTerms = p.paymentTerms, quoteTerms = p.quoteTerms,
                 payments = p.payments, quoteVersions = p.quoteVersions,
+                snags = p.snags, tasks = p.tasks,
                 createdAt = p.createdAt, updatedAt = p.updatedAt, areas = areas,
             )
         }
@@ -277,6 +287,12 @@ class BackupManager(
                     status = p.status, stage = p.stage, discountPct = p.discountPct, gstPct = p.gstPct,
                     paymentTerms = p.paymentTerms ?: base.paymentTerms, quoteTerms = p.quoteTerms ?: base.quoteTerms,
                     payments = p.payments, quoteVersions = p.quoteVersions,
+                    snags = if (p.snags.isBlank()) "" else ProjectExecution.encodeSnags(
+                        ProjectExecution.snags(p.snags).map { s ->
+                            s.copy(photoPath = s.photoPath?.let { File(photosDir, File(it).name).takeIf { f -> f.exists() }?.absolutePath })
+                        },
+                    ),
+                    tasks = p.tasks,
                     createdAt = p.createdAt, updatedAt = p.updatedAt,
                 )
             )
@@ -288,7 +304,7 @@ class BackupManager(
                 val aid = repo.insertArea(
                     AreaEntity(
                         projectId = pid, name = a.name, notes = a.notes, tags = a.tags,
-                        material = a.material, budget = a.budget, createdAt = a.createdAt, design = a.design,
+                        material = a.material, materialSpecs = a.materialSpecs, budget = a.budget, createdAt = a.createdAt, design = a.design,
                     )
                 )
                 for (r in a.items) {

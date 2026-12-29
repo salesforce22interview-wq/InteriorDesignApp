@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 Box(Modifier.fillMaxSize()) {
                     DeviceGateHost { AppNav() }
-                    UpdateProgress(Modifier.align(Alignment.BottomEnd))
+                    UpdateProgress(Modifier.align(Alignment.TopCenter))
                 }
             }
         }
@@ -99,7 +99,7 @@ private fun UpdateProgress(modifier: Modifier) {
     if (!AppUpdater.running) return
     val p = AppUpdater.progress
     Surface(
-        modifier = modifier.navigationBarsPadding().padding(12.dp),
+        modifier = modifier.statusBarsPadding().padding(top = 8.dp),
         shape = RoundedCornerShape(24.dp),
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,

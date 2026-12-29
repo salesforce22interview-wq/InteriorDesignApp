@@ -313,16 +313,22 @@ private val NAMED_COLORS: Map<String, String> = mapOf(
     "lilac" to "#C8A2C8", "mauve" to "#B784A7", "plum" to "#673147",
 )
 
-/** Accepts either a hex code ("#8B5A2B", "8B5A2B", "#fff") or a colour name ("cream", "sage", "navy blue"). */
+/** Strict "#RGB" / "#RRGGBB" hex colour parser (used when distinguishing a custom hex from a [Finish] name). */
 fun parseHexColor(s: String?): String? {
     val raw = s?.trim().orEmpty()
-    if (raw.isEmpty()) return null
-    val key = raw.lowercase().replace(" ", "").replace("-", "").replace("_", "")
-    NAMED_COLORS[key]?.let { return it }
     val m = HEX_COLOR.find(raw) ?: return null
     if (m.value != raw) return null
     val h = m.groupValues[1].uppercase()
     return "#" + if (h.length == 3) h.map { "$it$it" }.joinToString("") else h
+}
+
+/** Accepts either a hex code ("#8B5A2B", "#fff") or a colour name ("cream", "sage", "navy blue"). */
+fun parseColorInput(s: String?): String? {
+    val raw = s?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    val key = raw.lowercase().replace(" ", "").replace("-", "").replace("_", "")
+    NAMED_COLORS[key]?.let { return it }
+    return parseHexColor(raw)
 }
 
 fun parseFinish(s: String?): Finish? {

@@ -88,11 +88,11 @@ class ShapeOutlineTest {
 
     @Test
     fun colorInputAcceptsNamesAndHexCodesAndRejectsInvalid() {
-        assertEquals("#EFE9E1", parseHexColor("cream"))
-        assertEquals("#1B365D", parseHexColor("Navy Blue"))
-        assertEquals("#8B5A2B", parseHexColor("#8b5a2b"))
-        assertEquals("#FFFFFF", parseHexColor("#fff"))
-        assertNull(parseHexColor("notacolor"))
-        assertNull(parseHexColor("#12345"))
+        assertEquals("#EFE9E1", parseColorInput("cream"))
+        assertEquals("#1B365D", parseColorInput("Navy Blue"))
+        assertEquals("#8B5A2B", parseColorInput("#8b5a2b"))
+        assertEquals("#FFFFFF", parseColorInput("#fff"))
+        assertNull(parseColorInput("notacolor"))
+        assertNull(parseColorInput("#12345"))
     }
 }

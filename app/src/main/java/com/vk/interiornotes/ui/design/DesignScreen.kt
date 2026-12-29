@@ -102,6 +102,7 @@ import com.vk.interiornotes.design.OpeningKind
 import com.vk.interiornotes.design.Wall
 import com.vk.interiornotes.design.SketchSync
 import com.vk.interiornotes.design.formatLen
+import com.vk.interiornotes.design.parseColorInput
 import com.vk.interiornotes.design.parseHexColor
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
@@ -649,7 +650,7 @@ private fun ItemDialog(
             }
         },
         confirmButton = {
-            val colorOk = customHex.isBlank() || parseHexColor(customHex) != null
+            val colorOk = customHex.isBlank() || parseColorInput(customHex) != null
             TextButton(enabled = colorOk, onClick = {
                 onSave(
                     DesignCommand(
@@ -658,7 +659,7 @@ private fun ItemDialog(
                         lengthMm = if (length != l0) fromField(length, feet) else null,
                         depthMm = if (depth != d0) fromField(depth, feet) else null,
                         heightMm = if (height != h0) fromField(height, feet) else null,
-                        finish = parseHexColor(customHex) ?: finish.name.lowercase(),
+                        finish = parseColorInput(customHex) ?: finish.name.lowercase(),
                         style = if (item.kind == FurnitureKind.MIRROR) style else null,
                         name = if (item.kind == FurnitureKind.CUSTOM) customName.trim().takeIf { it.isNotEmpty() } else null,
                     ),
@@ -672,7 +673,7 @@ private fun ItemDialog(
 /** Free-form colour name ("cream", "navy blue") or "#RRGGBB" hex code with a live swatch. */
 @Composable
 private fun HexColorField(value: String, onChange: (String) -> Unit, label: String = "Custom colour (name or code)", hint: String = "Optional. Overrides the finish above") {
-    val hex = parseHexColor(value)
+    val hex = parseColorInput(value)
     val invalid = value.isNotBlank() && hex == null
     OutlinedTextField(
         value, onChange,
@@ -732,10 +733,10 @@ private fun RoomSizeDialog(
             }
         },
         confirmButton = {
-            val colorsOk = (wallColor.isBlank() || parseHexColor(wallColor) != null) &&
-                (floorColor.isBlank() || parseHexColor(floorColor) != null)
+            val colorsOk = (wallColor.isBlank() || parseColorInput(wallColor) != null) &&
+                (floorColor.isBlank() || parseColorInput(floorColor) != null)
             TextButton(enabled = colorsOk, onClick = {
-                onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet), open, parseHexColor(wallColor), parseHexColor(floorColor))
+                onSave(fromField(width, feet), fromField(depth, feet), fromField(height, feet), open, parseColorInput(wallColor), parseColorInput(floorColor))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -115,7 +115,7 @@ class DesignRenderer(private val density: Float) {
             val at = v.pt(b.x + b.w / 2, b.y + b.d / 2, b.z2)
             val size = if (item.kind == FurnitureKind.BED) "${formatLen(item.length, feet)} × ${formatLen(item.depth, feet)}"
             else "${formatLen(item.length, feet)} × ${formatLen(item.height, feet)}"
-            placeLabel(canvas, "${item.kind.label} $size", at.x, at.y - dp(10f),
+            placeLabel(canvas, "${item.displayName} $size", at.x, at.y - dp(10f),
                 if (item.id == selectedId) accent else Color.parseColor("#343A40"), placed, small = true)
         }
         canvas.restore()
@@ -196,7 +196,7 @@ class DesignRenderer(private val density: Float) {
     }
 
     private fun parts(d: RoomDesign): List<Part> = d.items.flatMap { i ->
-        val color = Color.parseColor(i.finish.colorHex)
+        val color = Color.parseColor(i.colorHex)
         fun local(s0: Float, t0: Float, z0: Float, ls: Float, lt: Float, h: Float): Box3 = when (i.wall) {
             Wall.BACK -> Box3(i.offset + s0, t0, z0, ls, lt, h)
             Wall.FRONT -> Box3(i.offset + s0, d.depth - t0 - lt, z0, ls, lt, h)
@@ -204,6 +204,7 @@ class DesignRenderer(private val density: Float) {
             Wall.RIGHT -> Box3(d.width - t0 - lt, i.offset + s0, z0, lt, ls, h)
         }
         when (i.kind) {
+            FurnitureKind.CUSTOM -> listOf(Part(d.box(i), color, i))
             FurnitureKind.WARDROBE -> listOf(Part(d.box(i), color, i, Detail.SHUTTERS))
             FurnitureKind.LOFT -> listOf(Part(d.box(i), color, i, Detail.LOFT_SHUTTERS))
             FurnitureKind.SIDE_TABLE -> listOf(Part(d.box(i), color, i, Detail.ONE_DRAWER))
@@ -600,7 +601,7 @@ class DesignRenderer(private val density: Float) {
         for (i in ordered) {
             val b = d.box(i)
             val r = RectF(v.sx(b.x), v.sy(b.y), v.sx(b.x2), v.sy(b.y2))
-            val c = Color.parseColor(i.finish.colorHex)
+            val c = Color.parseColor(i.colorHex)
             val selected = i.id == selectedId
             if (i.kind == FurnitureKind.LOFT) {
                 fill.color = Color.argb(40, Color.red(c), Color.green(c), Color.blue(c))
@@ -623,7 +624,7 @@ class DesignRenderer(private val density: Float) {
             val size = if (i.kind == FurnitureKind.BED) "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}"
             else "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}, ${formatLen(i.height, feet)} H"
             val y = if (i.kind == FurnitureKind.LOFT) r.bottom - dp(10f) else r.centerY()
-            placeLabel(canvas, "${i.kind.label}  $size", r.centerX(), y, if (i.id == selectedId) accent else Color.parseColor("#212529"), placed, small = true)
+            placeLabel(canvas, "${i.displayName}  $size", r.centerX(), y, if (i.id == selectedId) accent else Color.parseColor("#212529"), placed, small = true)
         }
         // Draw resize handles on top of the selected item so they are easy to grab.
         d.items.firstOrNull { it.id == selectedId }?.let { sel ->

@@ -10,6 +10,7 @@ import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.sketch.Measurement
 import com.vk.interiornotes.sketch.Pt
 import com.vk.interiornotes.sketch.ShapeEl
+import com.vk.interiornotes.sketch.TextEl
 import com.vk.interiornotes.sketch.mmPerUnit
 import kotlin.math.abs
 import kotlin.math.max
@@ -39,12 +40,31 @@ object SketchSync {
         val pxW: Float get() = hb[2] - hb[0]
         val pxH: Float get() = hb[3] - hb[1]
 
-        /** Labelled boxes drawn inside the wall. */
+        /** Every box drawn inside the wall, except details drawn inside another box (drawers, handles...). */
         val inner: List<ShapeEl> by lazy {
-            drawing.elements.filterIsInstance<ShapeEl>().filter { s ->
-                s.id != host.id && s.closed && s.points.size >= 3 && s.label.isNotBlank() &&
+            val boxes = drawing.elements.filterIsInstance<ShapeEl>().filter { s ->
+                s.id != host.id && s.closed && s.points.size >= 3 &&
                     Geometry.centroid(s.points).let { c -> c.x in hb[0]..hb[2] && c.y in hb[1]..hb[3] }
             }
+            val bounds = boxes.associate { it.id to Geometry.bounds(it.points) }
+            boxes.filter { s ->
+                val b = bounds.getValue(s.id)
+                boxes.none { o ->
+                    if (o.id == s.id) return@none false
+                    val ob = bounds.getValue(o.id)
+                    val bigger = (ob[2] - ob[0]) * (ob[3] - ob[1]) > (b[2] - b[0]) * (b[3] - b[1])
+                    bigger && b[0] >= ob[0] && b[1] >= ob[1] && b[2] <= ob[2] && b[3] <= ob[3]
+                }
+            }
+        }
+
+        private val texts: List<TextEl> by lazy { drawing.elements.filterIsInstance<TextEl>().filter { it.text.isNotBlank() } }
+
+        /** The box's own label, or the text written inside it on the sketch. */
+        fun labelOf(s: ShapeEl): String {
+            if (s.label.isNotBlank()) return s.label
+            val b = Geometry.bounds(s.points)
+            return texts.filter { it.at.x in b[0]..b[2] && it.at.y in b[1]..b[3] }.joinToString(" ") { it.text.trim() }
         }
     }
 
@@ -98,9 +118,18 @@ object SketchSync {
         val d = Drawing.fromJson(r.drawingJson)
         val shapes = d.elements.filterIsInstance<ShapeEl>().filter { it.closed && it.points.size >= 3 }
         if (shapes.isEmpty()) return null
+        // The wall outline: the biggest box that isn't furniture and is clearly the wall (large, measured, labelled
+        // "wall" or has boxes drawn inside). Otherwise the whole page is the wall and every box is something on it.
+        val pageArea = max(1f, d.width * d.height)
         val explicitHost = shapes
             .filter { !isFurnitureOrOpening(it.label) }
             .maxByOrNull { abs(Geometry.signedArea(it.points)) }
+            ?.takeIf { s ->
+                val b = Geometry.bounds(s.points)
+                abs(Geometry.signedArea(s.points)) >= pageArea * 0.2f || s.edgeSizes.isNotEmpty() ||
+                    s.label.contains("wall", ignoreCase = true) ||
+                    shapes.any { o -> o.id != s.id && Geometry.centroid(o.points).let { c -> c.x in b[0]..b[2] && c.y in b[1]..b[3] } }
+            }
         val host = explicitHost ?: ShapeEl(
             id = PAGE_HOST,
             points = Geometry.rect(Pt(0f, 0f), Pt(d.width, d.height)),
@@ -198,19 +227,19 @@ object SketchSync {
                 val offset = if (ws.wall.leftIsLow) left else wl - left - len
                 val h = min(p.height, height)
                 val elevation = p.bottom.coerceIn(0f, max(0f, height - h))
-                val kind = parseKind(s.label)
-                val opening = if (kind == null) parseOpening(s.label) else null
-                when {
-                    kind != null -> {
-                        val old = prev[s.id]
-                        items += DesignItem(
-                            id = s.id, kind = kind, wall = ws.wall, offset = offset, length = len,
-                            depth = old?.depth ?: defaultDepth(kind), height = h, elevation = elevation,
-                            finish = old?.finish ?: kind.defaultFinish, style = old?.style, fromSketch = true,
-                        )
-                    }
-                    opening != null -> openings += Opening(
-                        id = s.id, kind = opening, wall = ws.wall, offset = offset, width = len, height = h, sill = elevation,
+                val label = ws.labelOf(s).trim()
+                val opening = if (parseKind(label) == null) parseOpening(label) else null
+                if (opening != null) {
+                    openings += Opening(id = s.id, kind = opening, wall = ws.wall, offset = offset, width = len, height = h, sill = elevation)
+                } else {
+                    val kind = parseKind(label) ?: FurnitureKind.CUSTOM
+                    val old = prev[s.id]
+                    items += DesignItem(
+                        id = s.id, kind = kind, wall = ws.wall, offset = offset, length = len,
+                        depth = old?.depth ?: defaultDepth(kind), height = h, elevation = elevation,
+                        finish = old?.finish ?: kind.defaultFinish, style = old?.style, fromSketch = true,
+                        customColor = old?.customColor,
+                        name = label.takeIf { kind == FurnitureKind.CUSTOM && it.isNotEmpty() },
                     )
                 }
             }
@@ -265,11 +294,11 @@ object SketchSync {
         val ky = ws2.pxH / d.height
         val hb = ws2.hb
 
-        val targets = d.items.filter { it.wall == ws.wall }.map { Target(it.id, it.kind.label, it.wall, it.offset, it.length, it.elevation, it.height) } +
+        val targets = d.items.filter { it.wall == ws.wall }.map { Target(it.id, it.displayName, it.wall, it.offset, it.length, it.elevation, it.height) } +
             d.openings.filter { it.wall == ws.wall }.map { Target(it.id, it.kind.label, it.wall, it.offset, it.width, it.sill, it.height) }
         val otherWallIds = (d.items.filter { it.wall != ws.wall }.map { it.id } + d.openings.filter { it.wall != ws.wall }.map { it.id }).toSet()
         val designIds = d.items.map { it.id }.toSet() + d.openings.map { it.id }
-        val orphans = if (prune) ws.inner.filter { isFurnitureOrOpening(it.label) && it.id !in designIds }.map { it.id } else emptyList()
+        val orphans = if (prune) ws.inner.filter { ws.labelOf(it).isNotBlank() && it.id !in designIds }.map { it.id } else emptyList()
         val drop = removedIds + otherWallIds + orphans
 
         var elements = ws2.drawing.elements.filterNot { el ->
@@ -337,12 +366,30 @@ object SketchSync {
     }
 
     /**
+     * Adds a room of the given size: its 3D design ([lengthMm] along the back / front walls, [widthMm] along the
+     * left / right walls) and a measured elevation sketch for each of the four walls, already linked to the 3D.
+     */
+    suspend fun createRoom(repo: Repository, projectId: Long, name: String, lengthMm: Float, widthMm: Float, heightMm: Float?, unit: LengthUnit): Long {
+        val id = repo.addArea(projectId, name.trim())
+        val design = RoomDesign(
+            width = lengthMm.coerceIn(1200f, 15000f),
+            depth = widthMm.coerceIn(1200f, 15000f),
+            height = (heightMm ?: RoomDesign().height).coerceIn(2100f, 6000f),
+        )
+        repo.getArea(id)?.let { repo.updateArea(it.copy(design = design.toJson())) }
+        for (wall in Wall.entries) {
+            repo.insertRequirement(RequirementEntity(areaId = id, title = titleFor(wall), drawingJson = newWallDrawing(wall, design, unit).toJson()))
+        }
+        return id
+    }
+
+    /**
      * Sketch → 3D, whether or not the design screen is open: rebuilds the room's saved design from the most recently
      * edited sketch of each wall and lines the room's other sketches of those walls up with it.
      */
     suspend fun pullFromSketches(repo: Repository, areaId: Long, unit: LengthUnit): RoomDesign? {
         val area = repo.getArea(areaId) ?: return null
-        val current = RoomDesign.fromJson(area.design) ?: return null
+        val current = RoomDesign.fromJson(area.design) ?: RoomDesign()
         val groups = wallGroups(repo.listRequirements(areaId), current)
         if (groups.isEmpty()) return current
         val next = derive(groups.values.map { it.first() }, current)

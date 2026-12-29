@@ -24,6 +24,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.input.KeyboardType
+import com.vk.interiornotes.design.SketchSync
+import com.vk.interiornotes.sketch.LengthUnit
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -240,10 +244,19 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     if (adding) {
         AddAreaDialog(
             existing = areas.orEmpty().map { it.name }.toSet(),
+            feet = container.prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN),
             onDismiss = { adding = false },
-            onAdd = { names ->
+            onAdd = { rooms ->
                 adding = false
-                scope.launch { names.forEach { repo.addArea(projectId, it) } }
+                scope.launch {
+                    for (r in rooms) {
+                        if (r.lengthMm != null && r.widthMm != null) {
+                            SketchSync.createRoom(repo, projectId, r.name, r.lengthMm, r.widthMm, r.heightMm, container.prefs.lastUnit)
+                        } else {
+                            repo.addArea(projectId, r.name)
+                        }
+                    }
+                }
             },
         )
     }
@@ -469,11 +482,19 @@ private fun AreaCard(a: AreaWithCount, onClick: () -> Unit, onRename: () -> Unit
     }
 }
 
+private class NewRoom(val name: String, val lengthMm: Float?, val widthMm: Float?, val heightMm: Float?)
+
+private fun mmFromField(s: String, feet: Boolean): Float? =
+    s.trim().replace(',', '.').toFloatOrNull()?.takeIf { it > 0 }?.let { if (feet) it * 304.8f else it }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddAreaDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (List<String>) -> Unit) {
+private fun AddAreaDialog(existing: Set<String>, feet: Boolean, onDismiss: () -> Unit, onAdd: (List<NewRoom>) -> Unit) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     var custom by remember { mutableStateOf("") }
+    val sizes = remember { mutableStateMapOf<String, Triple<String, String, String>>() }
+    val unit = if (feet) "ft" else "mm"
+    val names = AREA_PRESETS.filter { it in selected } + listOfNotNull(custom.trim().takeIf { it.isNotEmpty() })
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add rooms") },
@@ -500,11 +521,36 @@ private fun AddAreaDialog(existing: Set<String>, onDismiss: () -> Unit, onAdd: (
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (names.isNotEmpty()) {
+                    Text(
+                        "Room size ($unit), optional. With length and width the room gets its 3D design and a measured sketch for each wall.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                names.forEach { name ->
+                    val (l, w, h) = sizes[name] ?: Triple("", "", "")
+                    Text(name, style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(l, { sizes[name] = Triple(it, w, h) }, label = { Text("Length") }, singleLine = true,
+                            keyboardOptions = num, modifier = Modifier.weight(1f))
+                        OutlinedTextField(w, { sizes[name] = Triple(l, it, h) }, label = { Text("Width") }, singleLine = true,
+                            keyboardOptions = num, modifier = Modifier.weight(1f))
+                        OutlinedTextField(h, { sizes[name] = Triple(l, w, it) }, label = { Text("Height") }, singleLine = true,
+                            placeholder = { Text(if (feet) "9.5" else "2900") },
+                            keyboardOptions = num, modifier = Modifier.weight(1f))
+                    }
+                }
             }
         },
         confirmButton = {
-            val names = AREA_PRESETS.filter { it in selected } + listOfNotNull(custom.trim().takeIf { it.isNotEmpty() })
-            TextButton(enabled = names.isNotEmpty(), onClick = { onAdd(names) }) { Text("Add") }
+            TextButton(enabled = names.isNotEmpty(), onClick = {
+                onAdd(names.map { n ->
+                    val (l, w, h) = sizes[n] ?: Triple("", "", "")
+                    NewRoom(n, mmFromField(l, feet), mmFromField(w, feet), mmFromField(h, feet))
+                })
+            }) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

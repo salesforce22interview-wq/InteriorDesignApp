@@ -32,6 +32,8 @@ enum class FurnitureKind(
     WALL_PANEL("Wall panel", 1500f, 40f, 2400f, Finish.TEAK, "Wall Panelling"),
     POOJA_THALI("Pooja thali / diya shelf", 450f, 250f, 120f, Finish.TEAK, "Pooja Unit"),
     POOJA_BELL("Mandir bell / arch", 300f, 150f, 350f, Finish.TEAK, "Pooja Unit"),
+    /** Any other box drawn on a wall sketch (fridge, table, AC, niche...); shown with its sketch label. */
+    CUSTOM("Custom unit", 900f, 450f, 900f, Finish.OAK, "Custom Unit"),
 }
 
 @Serializable
@@ -78,7 +80,14 @@ data class DesignItem(
     val style: String? = null,
     /** True when this item is drawn on its wall's sketch ([id] is the sketch shape's id), so the two stay in sync. */
     val fromSketch: Boolean = false,
+    /** "#RRGGBB" typed by the user; overrides [finish] for the colour. */
+    val customColor: String? = null,
+    /** The label written on the sketch box when it isn't a known furniture word. */
+    val name: String? = null,
 ) {
+    val colorHex: String get() = customColor ?: finish.colorHex
+    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: kind.label
+
     /** Front elevation area in sq.ft (how carpenters price wardrobes, lofts and dressers); beds by footprint. */
     val sqft: Double get() = if (kind == FurnitureKind.BED) (length / 304.8) * (depth / 304.8) else (length / 304.8) * (height / 304.8)
 }
@@ -214,6 +223,15 @@ fun parseWall(s: String?): Wall? = when (s?.lowercase()?.trim()) {
     "left", "left wall" -> Wall.LEFT
     "right", "right wall" -> Wall.RIGHT
     else -> null
+}
+
+private val HEX_COLOR = Regex("""^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$""")
+
+/** "#A1B2C3", "a1b2c3" or "#abc" as "#A1B2C3"; null when [s] isn't a hex colour. */
+fun parseHexColor(s: String?): String? {
+    val m = HEX_COLOR.find(s?.trim().orEmpty()) ?: return null
+    val h = m.groupValues[1].uppercase()
+    return "#" + if (h.length == 3) h.map { "$it$it" }.joinToString("") else h
 }
 
 fun parseFinish(s: String?): Finish? {

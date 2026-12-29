@@ -8,6 +8,7 @@ import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.sketch.Measurement
 import com.vk.interiornotes.sketch.Pt
 import com.vk.interiornotes.sketch.ShapeEl
+import com.vk.interiornotes.sketch.TextEl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -201,5 +202,50 @@ class SketchSyncTest {
         val back = SketchSync.writeBack(SketchSync.pickWalls(listOf(r)).single(), moved, emptySet(), LengthUnit.MM)
         val d = SketchSync.derive(SketchSync.pickWalls(listOf(r.copy(drawingJson = back.toJson()))), moved)
         assertEquals(1500f, d.openings.single { it.wall == Wall.RIGHT }.offset, 3f)
+    }
+
+    @Test
+    fun everyBoxDrawnOnTheWallShowsUpIn3D() {
+        val base = wall()
+        val bedByText = ShapeEl(id = "bed", points = Geometry.rect(Pt(300f, 345f), Pt(390f, 390f)), closed = true)
+        val bedText = TextEl(at = Pt(340f, 365f), text = "Bed")
+        val fridge = ShapeEl(id = "fridge", points = Geometry.rect(Pt(110f, 300f), Pt(150f, 390f)), closed = true, label = "Fridge")
+        val plain = ShapeEl(id = "plain", points = Geometry.rect(Pt(300f, 120f), Pt(380f, 160f)), closed = true)
+        val drawer = ShapeEl(id = "drawer", points = Geometry.rect(Pt(405f, 300f), Pt(455f, 330f)), closed = true)
+        val d = SketchSync.derive(
+            SketchSync.pickWalls(listOf(req("Wall A", base.copy(elements = base.elements + listOf(bedByText, bedText, fridge, plain, drawer))))),
+            RoomDesign(),
+        )
+        assertEquals(FurnitureKind.BED, d.items.single { it.id == "bed" }.kind)
+        val f = d.items.single { it.id == "fridge" }
+        assertEquals(FurnitureKind.CUSTOM, f.kind)
+        assertEquals("Fridge", f.displayName)
+        assertEquals(FurnitureKind.CUSTOM, d.items.single { it.id == "plain" }.kind)
+        assertTrue("a detail drawn inside the wardrobe is not a separate item", d.items.none { it.id == "drawer" })
+    }
+
+    @Test
+    fun customColourCodeOverridesTheFinish() {
+        assertEquals("#8B5A2B", parseHexColor("8b5a2b"))
+        assertEquals("#AABBCC", parseHexColor("#abc"))
+        assertNull(parseHexColor("walnut"))
+        val start = DesignPlanner.apply(RoomDesign(), listOf(DesignCommand(action = "add", item = "wardrobe")), false).design
+        val id = start.items.single().id
+        val coloured = DesignPlanner.apply(start, listOf(DesignCommand(action = "update", item = "wardrobe", finish = "#8B5A2B")), false, id).design
+        assertEquals("#8B5A2B", coloured.items.single().colorHex)
+        val back = DesignPlanner.apply(coloured, listOf(DesignCommand(action = "update", item = "wardrobe", finish = "white")), false, id).design
+        assertNull(back.items.single().customColor)
+        assertEquals(Finish.WHITE.colorHex, back.items.single().colorHex)
+    }
+
+    @Test
+    fun newRoomSketchesCarryTheTypedSize() {
+        val design = RoomDesign(width = 4200f, depth = 3600f, height = 3000f)
+        val reqs = Wall.entries.mapIndexed { i, w -> req(SketchSync.titleFor(w), SketchSync.newWallDrawing(w, design, LengthUnit.MM), id = i + 1L) }
+        val d = SketchSync.derive(SketchSync.pickWalls(reqs), RoomDesign())
+        assertEquals(4200f, d.width, 2f)
+        assertEquals(3600f, d.depth, 2f)
+        assertEquals(3000f, d.height, 2f)
+        assertTrue(d.items.isEmpty())
     }
 }

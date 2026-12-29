@@ -102,6 +102,8 @@ import com.vk.interiornotes.design.OpeningKind
 import com.vk.interiornotes.design.Wall
 import com.vk.interiornotes.design.SketchSync
 import com.vk.interiornotes.design.formatLen
+import com.vk.interiornotes.design.parseHexColor
+import androidx.compose.foundation.border
 import kotlin.math.roundToInt
 
 private val SUGGESTIONS = listOf(
@@ -435,7 +437,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                     FilterChip(
                         selected = item.id == vm.selectedId,
                         onClick = { vm.selectedId = if (vm.selectedId == item.id) null else item.id },
-                        label = { Text(item.kind.label) },
+                        label = { Text(item.displayName) },
                     )
                 }
                 design?.openings?.forEach { o ->
@@ -598,12 +600,13 @@ private fun ItemDialog(
     var depth by remember { mutableStateOf(d0) }
     var height by remember { mutableStateOf(h0) }
     var finish by remember { mutableStateOf(item.finish) }
+    var customHex by remember { mutableStateOf(item.customColor.orEmpty()) }
     var wall by remember { mutableStateOf(item.wall) }
     var style by remember { mutableStateOf(item.style ?: "rect") }
     val unit = if (feet) "ft" else "mm"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(item.kind.label) },
+        title = { Text(item.displayName) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val num = KeyboardOptions(keyboardType = KeyboardType.Decimal)
@@ -631,7 +634,7 @@ private fun ItemDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Finish.entries.forEach { f ->
                         FilterChip(
-                            selected = finish == f, onClick = { finish = f },
+                            selected = finish == f && customHex.isBlank(), onClick = { finish = f; customHex = "" },
                             label = { Text(f.label) },
                             leadingIcon = {
                                 Box(Modifier.size(12.dp).background(Color(android.graphics.Color.parseColor(f.colorHex)), RoundedCornerShape(3.dp)))
@@ -639,6 +642,7 @@ private fun ItemDialog(
                         )
                     }
                 }
+                HexColorField(customHex, { customHex = it })
             }
         },
         confirmButton = {
@@ -650,13 +654,36 @@ private fun ItemDialog(
                         lengthMm = if (length != l0) fromField(length, feet) else null,
                         depthMm = if (depth != d0) fromField(depth, feet) else null,
                         heightMm = if (height != h0) fromField(height, feet) else null,
-                        finish = finish.name.lowercase(),
+                        finish = parseHexColor(customHex) ?: finish.name.lowercase(),
                         style = if (item.kind == FurnitureKind.MIRROR) style else null,
                     ),
                 )
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Free-form "#RRGGBB" colour with a live swatch; blank means "use the chosen finish". */
+@Composable
+private fun HexColorField(value: String, onChange: (String) -> Unit) {
+    val hex = parseHexColor(value)
+    val invalid = value.isNotBlank() && hex == null
+    OutlinedTextField(
+        value, { onChange(it.trim().take(7)) },
+        label = { Text("Custom colour code") },
+        placeholder = { Text("#A1B2C3") },
+        singleLine = true,
+        isError = invalid,
+        supportingText = { Text(if (invalid) "Use a hex code like #8B5A2B" else "Optional. Overrides the finish above") },
+        leadingIcon = {
+            Box(
+                Modifier.size(20.dp)
+                    .background(hex?.let { Color(android.graphics.Color.parseColor(it)) } ?: Color.Transparent, RoundedCornerShape(4.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(4.dp)),
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 

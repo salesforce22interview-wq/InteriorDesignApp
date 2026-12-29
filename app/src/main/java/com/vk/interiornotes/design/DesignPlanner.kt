@@ -136,6 +136,7 @@ object DesignPlanner {
             length = length, depth = depth, height = height, elevation = elevation,
             finish = parseFinish(c.finish) ?: kind.defaultFinish,
             style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() },
+            customColor = parseHexColor(c.finish),
         )
         val (placed, clash) = fit(d, item)
         val nd = relinkLofts(d.copy(items = d.items + placed))
@@ -197,8 +198,16 @@ object DesignPlanner {
             else -> target.height
         }.coerceIn(if (target.kind == FurnitureKind.LOFT) MIN_LOFT else 200f, d.height)
         if (abs(height - target.height) > 1f) changes += "height ${formatLen(height, feet)}"
-        val finish = parseFinish(c.finish) ?: target.finish
-        if (finish != target.finish) changes += "${finish.label.lowercase()} finish"
+        val hex = parseHexColor(c.finish)
+        val namedFinish = if (hex == null) parseFinish(c.finish) else null
+        val finish = namedFinish ?: target.finish
+        val customColor = when {
+            hex != null -> hex
+            namedFinish != null -> null
+            else -> target.customColor
+        }
+        if (customColor != null && customColor != target.customColor) changes += "colour $customColor"
+        else if (finish != target.finish || (customColor == null && target.customColor != null)) changes += "${finish.label.lowercase()} finish"
         if (bed != null && target.kind == FurnitureKind.BED) changes += "${c.bedSize!!.lowercase()} size"
 
         val moved = wall != target.wall || c.position != null
@@ -216,7 +225,7 @@ object DesignPlanner {
 
         val style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() } ?: target.style
         if (style != target.style && style != null) changes += "$style style"
-        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish, style = style)
+        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish, style = style, customColor = customColor)
         val others = d.copy(items = d.items.filterNot { it.id == target.id })
         val (placed, clash) = fit(others, updated)
         updated = placed
@@ -235,7 +244,7 @@ object DesignPlanner {
             nd = addSideTables(nd, DesignCommand(action = "add", item = "side_table"), feet).first
         }
         val what = if (changes.isEmpty()) "no change" else changes.joinToString(", ")
-        return nd to "${target.kind.label}: $what" + if (clash) " (overlaps another item)" else ""
+        return nd to "${target.displayName}: $what" + if (clash) " (overlaps another item)" else ""
     }
 
     /** Slides [item] along its wall to the nearest spot that doesn't collide; returns (item, stillOverlaps). */
@@ -294,7 +303,7 @@ object DesignPlanner {
     fun describe(i: DesignItem, feet: Boolean): String {
         val size = if (i.kind == FurnitureKind.BED) "${formatLen(i.length, feet)} × ${formatLen(i.depth, feet)}"
         else "${formatLen(i.length, feet)} × ${formatLen(i.height, feet)}"
-        return "${i.kind.label.lowercase()} $size on ${i.wall.label.lowercase()} (${i.finish.label.lowercase()})"
+        return "${i.displayName.lowercase()} $size on ${i.wall.label.lowercase()} (${i.customColor ?: i.finish.label.lowercase()})"
     }
 
     /** Moves an item along its wall to [offset] (drag in the plan view), avoiding collisions where possible. */

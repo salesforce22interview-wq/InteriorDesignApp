@@ -46,9 +46,9 @@ private class PlanRead(
 )
 
 /**
- * Pick a floor plan image (or reuse the one saved in the project) → with a Gemini or Grok key, AI reads every room at
- * once and the user just reviews them; without a key (or when AI fails) the user drags a box around each room
- * (snapped to the walls; doors, windows, name and size found inside) → rooms are created with exact sizes for 3D.
+ * Pick a floor plan image (or reuse the one saved in the project) → with a Gemini key, AI reads every room at once and
+ * the user just reviews them; without a key (or when AI fails) the user drags a box around each room (snapped to the
+ * walls; doors, windows, name and size found inside) → rooms are created with exact sizes for 3D.
  */
 @Composable
 fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
@@ -74,37 +74,27 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
      */
     suspend fun ask(prompt: String, images: List<ByteArray>): String {
         var last: Exception? = null
-        if (container.ai.geminiEnabled) {
-            for (model in listOf(PLAN_MODEL, container.prefs.aiModel).distinct()) {
-                var attempt = 0
-                while (true) {
-                    try {
-                        return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 150_000, model = model)
-                    } catch (e: GeminiClient.AiException) {
-                        last = e
-                        val nextModel = e.daily || e.code == 404 || e.code == 400 || e.code == 403
-                        if (nextModel || ++attempt > 2) break
-                        say("Gemini is busy, trying again…")
-                        delay(if (e.code == 429) 15_000L else 4_000L)
-                    }
+        for (model in listOf(PLAN_MODEL, container.prefs.aiModel).distinct()) {
+            var attempt = 0
+            while (true) {
+                try {
+                    return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 150_000, model = model)
+                } catch (e: GeminiClient.AiException) {
+                    last = e
+                    val nextModel = e.daily || e.code == 404 || e.code == 400 || e.code == 403
+                    if (nextModel || ++attempt > 2) break
+                    say("Gemini is busy, trying again…")
+                    delay(if (e.code == 429) 15_000L else 4_000L)
                 }
             }
         }
-        if (container.ai.grokEnabled) {
-            if (last != null) say("Gemini unavailable, asking Grok…")
-            try {
-                return container.ai.grok(prompt, images, timeoutMs = 150_000)
-            } catch (e: GeminiClient.AiException) {
-                throw if (last != null) GeminiClient.AiException("${last.message}. Grok backup: ${e.message}", e.code) else e
-            }
-        }
-        throw last ?: IllegalStateException("AI did not answer")
+        throw last ?: IllegalStateException("Gemini did not answer")
     }
 
     /** Reads every room at once with AI; when that fails and [offline] is given, opens the manual review on it instead. */
     fun runAiRead(path: String, initialW: Int, initialH: Int, offline: PlanRead? = null) {
-        if (!container.ai.enabled) {
-            Toast.makeText(context, "Add a Gemini or Grok API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
+        if (!container.gemini.enabled) {
+            Toast.makeText(context, "Add a Gemini API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
             offline?.let { read = it }
             return
         }
@@ -176,7 +166,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
             }
             result.onSuccess { base ->
                 status = null
-                if (container.ai.enabled) runAiRead(base.path, base.w, base.h, offline = base) else read = base
+                if (container.gemini.enabled) runAiRead(base.path, base.w, base.h, offline = base) else read = base
             }.onFailure { fail("Floor plan: ${it.message}") }
         }
     }
@@ -234,7 +224,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                         Text(s, Modifier.padding(start = 12.dp))
                     }
                     Text(
-                        if (container.ai.enabled) "AI reads every room at once (Gemini, Grok as backup). If it can't, you can drag a box around each room."
+                        if (container.gemini.enabled) "AI reads every room at once with Gemini. If it can't, you can drag a box around each room."
                         else "Runs on your device with no internet or API key. Next, drag a box around each room on the plan.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

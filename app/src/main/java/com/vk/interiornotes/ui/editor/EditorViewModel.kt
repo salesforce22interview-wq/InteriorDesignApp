@@ -297,8 +297,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     /** Sends the wall photo to Gemini and keeps what it found for the user to apply. */
     fun autoSketch() {
         val path = item?.photoPath ?: return
-        if (!container.ai.enabled) {
-            message = "Auto-sketch needs a Gemini or Grok API key: My business → AI design assistant"
+        if (!container.gemini.enabled) {
+            message = "Auto-sketch needs a free Gemini API key: My business → AI design assistant"
             return
         }
         if (autoSketching) return
@@ -308,7 +308,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val jpeg = GeminiClient.jpegForUpload(path) ?: error("Could not read the photo")
-                        AutoSketch.parse(container.ai.generate(AutoSketch.PROMPT, image = jpeg, fast = false, timeoutMs = 90_000))
+                        AutoSketch.parse(container.gemini.generate(AutoSketch.PROMPT, image = jpeg, fast = false, timeoutMs = 90_000))
                     }
                 }
                 result.onSuccess { det ->

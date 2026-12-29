@@ -70,11 +70,6 @@ class Prefs(private val context: Context) {
         get() = sp.getString("ai_key", null) ?: ""
         set(value) = sp.edit().putString("ai_key", value.trim()).apply()
 
-    /** xAI Grok API key: the backup when Gemini is busy, out of free requests or not set up. */
-    var grokKey: String
-        get() = sp.getString("grok_key", null) ?: ""
-        set(value) = sp.edit().putString("grok_key", value.trim()).apply()
-
     var aiModel: String
         get() = normalizeAiModel(sp.getString("ai_model", null))
         set(value) = sp.edit().putString("ai_model", normalizeAiModel(value)).apply()

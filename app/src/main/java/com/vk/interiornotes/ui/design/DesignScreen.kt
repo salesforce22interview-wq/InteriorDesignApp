@@ -200,8 +200,8 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         .clickable {
                             Toast.makeText(
                                 context,
-                                if (vm.aiEnabled) "AI (Gemini, Grok as backup) understands free-form requests"
-                                else "Offline: simple furniture phrases only. Add a Gemini or Grok key in My business → AI design assistant.",
+                                if (vm.aiEnabled) "Gemini AI understands free-form requests"
+                                else "Offline: simple furniture phrases only. Add a free Gemini key in My business → AI design assistant.",
                                 Toast.LENGTH_LONG,
                             ).show()
                         }
@@ -497,7 +497,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                             }
                             if (vm.busy) item {
                                 Text(
-                                    if (vm.aiEnabled) "Thinking… (asking AI)" else "Working…",
+                                    if (vm.aiEnabled) "Thinking… (asking Gemini)" else "Working…",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )

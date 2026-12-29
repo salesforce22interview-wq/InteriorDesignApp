@@ -78,7 +78,6 @@ fun BrandingScreen(onBack: () -> Unit) {
     var address by remember { mutableStateOf(initial.address) }
     var aiKey by remember { mutableStateOf(prefs.aiKey) }
     var aiModel by remember { mutableStateOf(prefs.aiModel) }
-    var grokKey by remember { mutableStateOf(prefs.grokKey) }
     var logoVersion by remember { mutableIntStateOf(0) }
     val logo by produceState<Bitmap?>(null, logoVersion) {
         value = withContext(Dispatchers.IO) {
@@ -112,7 +111,6 @@ fun BrandingScreen(onBack: () -> Unit) {
         )
         prefs.aiKey = aiKey
         prefs.aiModel = aiModel
-        prefs.grokKey = grokKey
         Toast.makeText(context, "Business details saved", Toast.LENGTH_SHORT).show()
         onBack()
     }
@@ -204,34 +202,6 @@ fun BrandingScreen(onBack: () -> Unit) {
                     }
                 },
             ) { Text(if (testing) "Testing…" else "Test AI connection") }
-
-            Text(
-                "Backup: a Grok API key (console.x.ai, paid per use, a few paise per photo) is used whenever Gemini " +
-                    "is busy, out of free requests or not set up. Without either key the app works offline.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-            OutlinedTextField(grokKey, { grokKey = it.trim() }, label = { Text("Grok API key (backup)") }, singleLine = true,
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth())
-            var testingGrok by remember { mutableStateOf(false) }
-            OutlinedButton(
-                enabled = !testingGrok && grokKey.isNotBlank(),
-                onClick = {
-                    testingGrok = true
-                    prefs.grokKey = grokKey
-                    scope.launch {
-                        val r = withContext(Dispatchers.IO) { runCatching { container.grok.test() } }
-                        testingGrok = false
-                        Toast.makeText(
-                            context,
-                            r.fold({ "Grok connected ✓ (${com.vk.interiornotes.util.GrokClient.MODEL})" }, { "Grok not working: ${it.message}" }),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                },
-            ) { Text(if (testingGrok) "Testing…" else "Test Grok connection") }
         }
     }
 }

@@ -281,8 +281,8 @@ fun RateCardDialog(
             Text(l, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
                 value = v,
-                onValueChange = onChange,
-                isError = v.isNotBlank() && decimalOrNull(v) == null,
+                onValueChange = { s -> if (isRateInput(s)) onChange(s) },
+                isError = v.isNotBlank() && rateOrNull(v) == null,
                 placeholder = { Text("0") },
                 prefix = { Text(currency) },
                 suffix = { Text(suffix, style = MaterialTheme.typography.labelSmall) },
@@ -326,10 +326,12 @@ fun RateCardDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val rates = values.mapNotNull { (k, v) -> decimalOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
-                val units = unitValues.mapNotNull { (k, v) -> decimalOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
-                onSave(rates, units, currency.trim().take(4))
+            val allValid = (values.values + unitValues.values).all { it.isBlank() || rateOrNull(it) != null } &&
+                currency.isNotBlank() && currency.trim().length <= 4
+            TextButton(enabled = allValid, onClick = {
+                val rates = values.mapNotNull { (k, v) -> rateOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
+                val units = unitValues.mapNotNull { (k, v) -> rateOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
+                onSave(rates, units, currency.trim())
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -519,6 +521,13 @@ fun CutListDialog(cut: CutList?, onShare: () -> Unit, onDismiss: () -> Unit) {
 /** "12.5", "12,5" or " 12 " as a number. Fields keep exactly what was typed (stripping characters while typing
  * confuses the keyboard so backspace stops working) and only clean up when the value is used. */
 private fun decimalOrNull(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()
+
+/** Digits with Indian grouping commas and at most one decimal point, e.g. "1,500" or "1250.50". */
+internal fun isRateInput(s: String): Boolean =
+    s.length <= 12 && s.all { it.isDigit() || it == ',' || it == '.' } && s.count { it == '.' } <= 1
+
+/** A rate typed as "1,500" is fifteen hundred: commas are grouping, never decimals. */
+internal fun rateOrNull(s: String): Double? = s.trim().replace(",", "").takeIf { it.isNotEmpty() && it != "." }?.toDoubleOrNull()
 
 @Composable
 fun QuotationDialog(

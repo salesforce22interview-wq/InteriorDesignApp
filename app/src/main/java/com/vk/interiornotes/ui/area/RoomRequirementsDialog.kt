@@ -59,11 +59,8 @@ fun RoomRequirementsDialog(initial: AreaEntity, onDismiss: () -> Unit, onSave: (
     var hardwareBrand by remember { mutableStateOf(initSpec.hardwareBrand) }
     var budget by remember { mutableStateOf(initial.budget) }
     var notes by remember { mutableStateOf(initial.notes) }
-    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-            if (!spoken.isNullOrBlank()) notes = if (notes.isBlank()) spoken else "$notes\n$spoken"
-        }
+    val speak = com.vk.interiornotes.ui.common.rememberVoiceInput("Speak room requirements…") { spoken ->
+        notes = if (notes.isBlank()) spoken else "$notes\n$spoken"
     }
     val allTags = (ROOM_TAG_PRESETS + tags.filter { it !in ROOM_TAG_PRESETS }).distinct()
 
@@ -159,15 +156,7 @@ fun RoomRequirementsDialog(initial: AreaEntity, onDismiss: () -> Unit, onSave: (
                     minLines = 2,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     trailingIcon = {
-                        IconButton(onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak room requirements…")
-                            }
-                            runCatching { speech.launch(intent) }.onFailure {
-                                Toast.makeText(context, "Voice input not available on this device", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Icon(Icons.Default.Mic, "Voice note") }
+                        IconButton(onClick = speak) { Icon(Icons.Default.Mic, "Voice note") }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

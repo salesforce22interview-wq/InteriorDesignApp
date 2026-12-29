@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.RectF
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -32,7 +33,7 @@ class DesignRenderer(private val density: Float) {
 
     enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER, MIRROR_GLASS, FLUTED }
 
-    private class Part(val box: Box3, val color: Int, val item: DesignItem, val detail: Detail = Detail.NONE)
+    private class Part(val box: Box3, val color: Int, val item: DesignItem, val detail: Detail = Detail.NONE, val outline: List<Float>? = null)
 
     // ---------------------------------------------------------------- 3D
 
@@ -198,6 +199,7 @@ class DesignRenderer(private val density: Float) {
 
     private fun parts(d: RoomDesign): List<Part> = d.items.flatMap { i ->
         val color = safeColor(i.colorHex, Color.parseColor(i.finish.colorHex))
+        i.outline?.takeIf { it.size >= 6 }?.let { return@flatMap listOf(Part(d.box(i), color, i, outline = it)) }
         fun local(s0: Float, t0: Float, z0: Float, ls: Float, lt: Float, h: Float): Box3 = when (i.wall) {
             Wall.BACK -> Box3(i.offset + s0, t0, z0, ls, lt, h)
             Wall.FRONT -> Box3(i.offset + s0, d.depth - t0 - lt, z0, ls, lt, h)
@@ -360,7 +362,87 @@ class DesignRenderer(private val density: Float) {
         return result
     }
 
+    /** A unit drawn as any closed shape on its wall sketch: that outline pushed out from the wall by the unit's depth. */
+    private fun drawPrism(canvas: Canvas, v: View3D, p: Part, selected: Boolean) {
+        val b = p.box
+        val o = p.outline ?: return
+        val wall = p.item.wall
+        // s: 0..1 across the face, left to right from inside the room; f: 0..1 top to bottom; t: 0 at the wall, 1 in front.
+        fun at(s: Float, f: Float, t: Float): FloatArray {
+            val z = b.z2 - f * b.h
+            return when (wall) {
+                Wall.BACK -> floatArrayOf(b.x + s * b.w, b.y + t * b.d, z)
+                Wall.FRONT -> floatArrayOf(b.x2 - s * b.w, b.y2 - t * b.d, z)
+                Wall.LEFT -> floatArrayOf(b.x + t * b.w, b.y2 - s * b.d, z)
+                Wall.RIGHT -> floatArrayOf(b.x2 - t * b.w, b.y + s * b.d, z)
+            }
+        }
+        // World direction of +s, and the face's width along it, for turning 2D outline normals into 3D ones.
+        val (sDir, sLen) = when (wall) {
+            Wall.BACK -> floatArrayOf(1f, 0f, 0f) to b.w
+            Wall.FRONT -> floatArrayOf(-1f, 0f, 0f) to b.w
+            Wall.LEFT -> floatArrayOf(0f, -1f, 0f) to b.d
+            Wall.RIGHT -> floatArrayOf(0f, 1f, 0f) to b.d
+        }
+        val outward = when (wall) {
+            Wall.BACK -> floatArrayOf(0f, 1f, 0f)
+            Wall.FRONT -> floatArrayOf(0f, -1f, 0f)
+            Wall.LEFT -> floatArrayOf(1f, 0f, 0f)
+            Wall.RIGHT -> floatArrayOf(-1f, 0f, 0f)
+        }
+        val n = o.size / 2
+        val flat = (0 until n).map { com.vk.interiornotes.sketch.Pt(o[2 * it], o[2 * it + 1]) }
+        val front = flat.map { at(it.x, it.y, 1f) }
+        val back = flat.map { at(it.x, it.y, 0f) }
+
+        fun outline(path: Path) {
+            stroke.pathEffect = null
+            stroke.color = if (selected) accent else Color.argb(170, 40, 30, 20)
+            stroke.strokeWidth = if (selected) dp(2.2f) else dp(0.9f)
+            canvas.drawPath(path, stroke)
+        }
+
+        val sides = (0 until n).mapNotNull { k ->
+            val k2 = (k + 1) % n
+            val a = flat[k]
+            val c = flat[k2]
+            val ds = c.x - a.x
+            val df = c.y - a.y
+            if (abs(ds) < 1e-5f && abs(df) < 1e-5f) return@mapNotNull null
+            // 2D normal of the edge, flipped if it points into the shape.
+            var ns = df
+            var nf = -ds
+            val probe = com.vk.interiornotes.sketch.Pt((a.x + c.x) / 2 + ns * 1e-3f, (a.y + c.y) / 2 + nf * 1e-3f)
+            if (com.vk.interiornotes.sketch.Geometry.pointInPolygon(probe, flat)) { ns = -ns; nf = -nf }
+            // +f runs down (world -z); dividing by the face size keeps the normal right after stretching.
+            val ws = ns / max(sLen, 1f)
+            val wz = -nf / max(b.h, 1f)
+            val nx = sDir[0] * ws
+            val ny = sDir[1] * ws
+            val len = sqrt(nx * nx + ny * ny + wz * wz)
+            if (len < 1e-9f) return@mapNotNull null
+            val normal = floatArrayOf(nx / len, ny / len, wz / len)
+            if (!v.visible(normal[0], normal[1], normal[2])) return@mapNotNull null
+            val quad = listOf(front[k], front[k2], back[k2], back[k])
+            val mid = quad.fold(floatArrayOf(0f, 0f, 0f)) { acc, q -> floatArrayOf(acc[0] + q[0] / 4, acc[1] + q[1] / 4, acc[2] + q[2] / 4) }
+            Triple(normal, quad, v.depth(mid[0], mid[1], mid[2]))
+        }.sortedBy { it.third }
+        for ((normal, quad, _) in sides) {
+            val path = poly(v, quad)
+            fill.color = shade(p.color, normal)
+            canvas.drawPath(path, fill)
+            outline(path)
+        }
+        if (v.visible(outward[0], outward[1], outward[2])) {
+            val path = poly(v, front)
+            fill.color = shade(p.color, outward)
+            canvas.drawPath(path, fill)
+            outline(path)
+        }
+    }
+
     private fun drawPart(canvas: Canvas, v: View3D, p: Part, selected: Boolean) {
+        if (p.outline != null) { drawPrism(canvas, v, p, selected); return }
         val b = p.box
         val faces = listOf(
             floatArrayOf(0f, 0f, 1f) to listOf(floatArrayOf(b.x, b.y, b.z2), floatArrayOf(b.x2, b.y, b.z2), floatArrayOf(b.x2, b.y2, b.z2), floatArrayOf(b.x, b.y2, b.z2)),

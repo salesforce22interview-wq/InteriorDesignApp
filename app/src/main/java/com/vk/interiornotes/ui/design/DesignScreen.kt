@@ -158,11 +158,9 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
         }
     }
 
-    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-            if (!spoken.isNullOrBlank()) { vm.submit(spoken); input = "" }
-        }
+    val speak = com.vk.interiornotes.ui.common.rememberVoiceInput("Describe the design…") { spoken ->
+        vm.submit(spoken)
+        input = ""
     }
 
     Scaffold(
@@ -530,15 +528,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                             }),
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Describe the design…")
-                            }
-                            runCatching { speech.launch(intent) }.onFailure {
-                                Toast.makeText(context, "Voice input not available on this device", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Icon(Icons.Default.Mic, "Speak") }
+                        IconButton(onClick = speak) { Icon(Icons.Default.Mic, "Speak") }
                         if (vm.busy) CircularProgressIndicator(Modifier.size(24.dp))
                         else IconButton(
                             onClick = { vm.submit(input, attachedImage); input = ""; attachedImage = null },

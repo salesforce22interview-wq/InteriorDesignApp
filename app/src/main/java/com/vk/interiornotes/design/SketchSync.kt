@@ -111,9 +111,10 @@ object SketchSync {
     private fun isFurnitureOrOpening(label: String) = parseKind(label) != null || parseOpening(label) != null
 
     /**
-     * A freehand pen loop that ends near where it started is read as a box (its bounding rectangle, same id), so
-     * units sketched by hand reach 3D too. Open scribbles stay ink. Photo traces are left alone: circles there
-     * usually mark site issues, not furniture.
+     * A freehand pen loop that ends near where it started becomes a closed shape (same id) so units sketched by hand
+     * reach 3D too. A loop that is roughly a rectangle becomes a clean box; anything else (triangle, star, circle,
+     * arch, any custom outline) keeps its own shape. Open scribbles stay ink. Photo traces are left alone: circles
+     * there usually mark site issues, not furniture.
      */
     fun inkLoopsAsBoxes(d: Drawing): Drawing {
         if (d.elements.none { it is InkEl }) return d
@@ -128,8 +129,44 @@ object SketchSync {
             val last = ink.points.last()
             val gap = kotlin.math.hypot(last.x - first.x, last.y - first.y)
             if (gap > max(w, h) * 0.2f) return@map el
-            ShapeEl(id = ink.id, points = Geometry.rect(Pt(b[0], b[1]), Pt(b[2], b[3])), closed = true)
+            ShapeEl(id = ink.id, points = loopOutline(ink.points, b), closed = true)
         })
+    }
+
+    /** The corners of a hand-drawn closed loop, or its bounding rectangle when the loop is essentially a box. */
+    internal fun loopOutline(points: List<Pt>, b: FloatArray = Geometry.bounds(points)): List<Pt> {
+        val w = b[2] - b[0]
+        val h = b[3] - b[1]
+        val box = Geometry.rect(Pt(b[0], b[1]), Pt(b[2], b[3]))
+        val diag = kotlin.math.hypot(w, h)
+        fun closedSimplify(eps: Float): List<Pt> {
+            val s = Geometry.simplify(points, eps)
+            return if (s.size > 3 && Geometry.dist(s.first(), s.last()) < diag * 0.2f) s.dropLast(1) else s
+        }
+        val fine = Geometry.removeCollinear(closedSimplify(max(diag * 0.015f, 1.5f)), closed = true, turnDeg = 8.0, minEdge = diag * 0.02f)
+        if (fine.size < 3) return box
+        val coarse = Geometry.removeCollinear(closedSimplify(diag * 0.05f), closed = true, turnDeg = 25.0, minEdge = diag * 0.06f)
+        val fill = abs(Geometry.signedArea(fine)) / (w * h)
+        return if (coarse.size == 4 && fill >= 0.82f) box else fine
+    }
+
+    /**
+     * [s]'s outline in 0..1 of its bounding box (x left to right, y top to bottom) for 3D, or null when [s] is a
+     * plain axis-aligned box.
+     */
+    fun outlineOf(s: ShapeEl): List<Float>? {
+        if (!s.closed || s.points.size < 3) return null
+        val b = Geometry.bounds(s.points)
+        val w = b[2] - b[0]
+        val h = b[3] - b[1]
+        if (w < 1f || h < 1f) return null
+        val tol = kotlin.math.hypot(w, h) * 0.02f
+        val boxy = s.points.size == 4 && (0 until 4).all { i ->
+            val (a, c) = s.edge(i)
+            abs(a.x - c.x) <= tol || abs(a.y - c.y) <= tol
+        }
+        if (boxy) return null
+        return s.points.flatMap { listOf((it.x - b[0]) / w, (it.y - b[1]) / h) }
     }
 
     fun wallSketch(
@@ -264,6 +301,7 @@ object SketchSync {
                         finish = old?.finish ?: kind.defaultFinish, style = old?.style, fromSketch = true,
                         customColor = old?.customColor,
                         name = label.takeIf { kind == FurnitureKind.CUSTOM && it.isNotEmpty() },
+                        outline = outlineOf(s),
                     )
                 }
             }
@@ -337,10 +375,15 @@ object SketchSync {
             }
             val x1 = hb[0] + left * kx
             val y2 = hb[3] - t.bottom * ky
-            val pts = Geometry.rect(Pt(x1, y2 - t.height * ky), Pt(x1 + t.length * kx, y2))
+            val y1 = y2 - t.height * ky
+            val x2 = x1 + t.length * kx
+            // A custom outline (triangle, star...) is moved / scaled into the new spot instead of becoming a box.
+            val outline = existing?.let { outlineOf(it) }
+            val pts = outline?.chunked(2)?.map { (fx, fy) -> Pt(x1 + fx * (x2 - x1), y1 + fy * (y2 - y1)) }
+                ?: Geometry.rect(Pt(x1, y1), Pt(x2, y2))
             val shape = ShapeEl(
                 id = t.id, points = pts, closed = true, label = existing?.label ?: t.label,
-                edgeSizes = mapOf(0 to measurement(t.length, unit), 1 to measurement(t.height, unit)),
+                edgeSizes = if (outline != null) emptyMap() else mapOf(0 to measurement(t.length, unit), 1 to measurement(t.height, unit)),
             )
             val sb = Geometry.bounds(pts)
             elements = elements.filterNot { it.id == t.id || (it is DimensionEl && it.ownerShapeId == t.id) } +

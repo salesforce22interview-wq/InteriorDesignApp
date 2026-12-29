@@ -84,7 +84,25 @@ data class DesignItem(
     val customColor: String? = null,
     /** The label written on the sketch box when it isn't a known furniture word. */
     val name: String? = null,
+    /**
+     * Shape drawn on the wall sketch when it isn't a plain box (triangle, star, arch, any closed loop): x, y pairs in
+     * 0..1 across the unit's front face, x left to right as seen from inside the room, y top to bottom.
+     */
+    val outline: List<Float>? = null,
 ) {
+    /** Share of the front face the [outline] covers; 1 for a plain box. */
+    val faceFill: Double
+        get() {
+            val o = outline?.takeIf { it.size >= 6 } ?: return 1.0
+            val n = o.size / 2
+            var twice = 0.0
+            for (k in 0 until n) {
+                val k2 = (k + 1) % n
+                twice += o[2 * k] * o[2 * k2 + 1] - o[2 * k2] * o[2 * k + 1]
+            }
+            return (kotlin.math.abs(twice) / 2).coerceIn(0.05, 1.0)
+        }
+
     val colorHex: String get() = customColor ?: finish.colorHex
     val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: kind.label
 
@@ -106,8 +124,13 @@ data class DesignItem(
         return if (half % 1f == 0f) half.toInt().toString() else half.toString()
     }
 
-    /** Area in sq.ft used for pricing: the same dimensions as [sizeFt] (footprint for floor units, front face for wall units). */
-    val sqft: Double get() = (length / 304.8) * ((if (byFootprint) depth else height) / 304.8)
+    /**
+     * Area in sq.ft used for pricing: the same dimensions as [sizeFt] (footprint for floor units, front face for wall
+     * units). A wall unit drawn as a non-box shape is priced on the area of that shape, not its bounding box.
+     */
+    val sqft: Double
+        get() = if (byFootprint) (length / 304.8) * (depth / 304.8)
+        else (length / 304.8) * (height / 304.8) * faceFill
 }
 
 data class Box3(val x: Float, val y: Float, val z: Float, val w: Float, val d: Float, val h: Float) {

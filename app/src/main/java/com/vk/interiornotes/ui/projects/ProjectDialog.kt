@@ -211,7 +211,7 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(link, { link = it.trim() }, label = { Text("Google Maps link (optional)") },
+                OutlinedTextField(link, { link = it }, label = { Text("Google Maps link (optional)") },
                     placeholder = { Text("https://maps.app.goo.gl/…") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
 

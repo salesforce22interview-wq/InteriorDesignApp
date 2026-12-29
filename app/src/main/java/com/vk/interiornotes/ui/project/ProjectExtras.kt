@@ -256,14 +256,16 @@ fun RateCardDialog(
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Shapes labelled with these names are priced by their measured sq.ft.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(currency, { currency = it.take(4) }, label = { Text("Currency") }, singleLine = true,
-                    modifier = Modifier.width(120.dp))
+                OutlinedTextField(currency, { currency = it }, label = { Text("Currency") }, singleLine = true,
+                    isError = currency.trim().length > 4, modifier = Modifier.width(120.dp))
                 labels.forEach { l ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(l, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        val v = values[l] ?: ""
                         OutlinedTextField(
-                            value = values[l] ?: "",
-                            onValueChange = { v -> values[l] = v.filter { it.isDigit() || it == '.' } },
+                            value = v,
+                            onValueChange = { values[l] = it },
+                            isError = v.isNotBlank() && decimalOrNull(v) == null,
                             placeholder = { Text("0") },
                             prefix = { Text(currency) },
                             singleLine = true,
@@ -276,13 +278,17 @@ fun RateCardDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                val rates = values.mapNotNull { (k, v) -> v.toDoubleOrNull()?.takeIf { it > 0 }?.let { k to it } }.toMap()
-                onSave(rates, currency.trim())
+                val rates = values.mapNotNull { (k, v) -> decimalOrNull(v)?.takeIf { it > 0 }?.let { k to it } }.toMap()
+                onSave(rates, currency.trim().take(4))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** "12.5", "12,5" or " 12 " as a number. Fields keep exactly what was typed (stripping characters while typing
+ * confuses the keyboard so backspace stops working) and only clean up when the value is used. */
+private fun decimalOrNull(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()
 
 @Composable
 fun QuotationDialog(
@@ -299,8 +305,8 @@ fun QuotationDialog(
     var payment by remember { mutableStateOf(initialPayment) }
     var terms by remember { mutableStateOf(initialTerms) }
 
-    val dPct = discount.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
-    val gPct = gst.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+    val dPct = decimalOrNull(discount)?.coerceIn(0.0, 100.0) ?: 0.0
+    val gPct = decimalOrNull(gst)?.coerceIn(0.0, 100.0) ?: 0.0
     val sub = estimate?.total ?: 0.0
     val afterDisc = sub * (1.0 - dPct / 100.0)
     val grand = afterDisc * (1.0 + gPct / 100.0)
@@ -324,7 +330,8 @@ fun QuotationDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = discount,
-                        onValueChange = { v -> discount = v.filter { it.isDigit() || it == '.' } },
+                        onValueChange = { discount = it },
+                        isError = discount.isNotBlank() && decimalOrNull(discount) == null,
                         label = { Text("Discount %") },
                         placeholder = { Text("0") },
                         singleLine = true,
@@ -333,7 +340,8 @@ fun QuotationDialog(
                     )
                     OutlinedTextField(
                         value = gst,
-                        onValueChange = { v -> gst = v.filter { it.isDigit() || it == '.' } },
+                        onValueChange = { gst = it },
+                        isError = gst.isNotBlank() && decimalOrNull(gst) == null,
                         label = { Text("GST %") },
                         placeholder = { Text("18") },
                         singleLine = true,

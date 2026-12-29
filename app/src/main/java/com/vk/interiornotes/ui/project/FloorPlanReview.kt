@@ -132,7 +132,7 @@ private fun NumField(mm: Float, feet: Boolean, label: String, key: Any, modifier
     OutlinedTextField(
         text,
         { t -> text = t; t.trim().replace(',', '.').toFloatOrNull()?.let { v -> onChange(if (feet) v * 304.8f else v) } },
-        label = { Text(label) }, singleLine = true,
+        label = { Text(label, maxLines = 1, softWrap = false) }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = modifier, textStyle = MaterialTheme.typography.bodyMedium,
     )

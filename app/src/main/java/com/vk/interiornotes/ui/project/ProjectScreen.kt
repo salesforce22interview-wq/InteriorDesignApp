@@ -523,7 +523,7 @@ private fun AddAreaDialog(existing: Set<String>, feet: Boolean, onDismiss: () ->
                 )
                 if (names.isNotEmpty()) {
                     Text(
-                        "Room size ($unit), optional. With length and width the room gets its 3D design and a measured sketch for each wall.",
+                        "Room size in $unit (optional): L length, W width, H height. With L and W the room gets its 3D design and a measured sketch for each wall.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -533,13 +533,19 @@ private fun AddAreaDialog(existing: Set<String>, feet: Boolean, onDismiss: () ->
                     val (l, w, h) = sizes[name] ?: Triple("", "", "")
                     Text(name, style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(l, { sizes[name] = Triple(it, w, h) }, label = { Text("Length") }, singleLine = true,
-                            keyboardOptions = num, modifier = Modifier.weight(1f))
-                        OutlinedTextField(w, { sizes[name] = Triple(l, it, h) }, label = { Text("Width") }, singleLine = true,
-                            keyboardOptions = num, modifier = Modifier.weight(1f))
-                        OutlinedTextField(h, { sizes[name] = Triple(l, w, it) }, label = { Text("Height") }, singleLine = true,
-                            placeholder = { Text(if (feet) "9.5" else "2900") },
-                            keyboardOptions = num, modifier = Modifier.weight(1f))
+                        @Composable
+                        fun SizeField(label: String, value: String, hint: String, onChange: (String) -> Unit) = OutlinedTextField(
+                            value, onChange,
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                            placeholder = { Text(hint, maxLines = 1) },
+                            isError = value.isNotBlank() && mmFromField(value, feet) == null,
+                            singleLine = true, keyboardOptions = num,
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SizeField("L", l, if (feet) "12" else "3600") { sizes[name] = Triple(it, w, h) }
+                        SizeField("W", w, if (feet) "10" else "3000") { sizes[name] = Triple(l, it, h) }
+                        SizeField("H", h, if (feet) "9.5" else "2900") { sizes[name] = Triple(l, w, it) }
                     }
                 }
             }

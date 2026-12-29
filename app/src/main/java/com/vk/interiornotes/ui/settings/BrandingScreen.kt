@@ -179,10 +179,10 @@ fun BrandingScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedTextField(aiKey, { aiKey = it.trim() }, label = { Text("Gemini API key") }, singleLine = true,
+            OutlinedTextField(aiKey, { aiKey = it }, label = { Text("Gemini API key") }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(aiModel, { aiModel = it.trim() }, label = { Text("Model") }, singleLine = true,
+            OutlinedTextField(aiModel, { aiModel = it }, label = { Text("Model") }, singleLine = true,
                 supportingText = { Text("Leave as $DEFAULT_AI_MODEL unless Google tells you otherwise") }, modifier = Modifier.fillMaxWidth())
             var testing by remember { mutableStateOf(false) }
             OutlinedButton(

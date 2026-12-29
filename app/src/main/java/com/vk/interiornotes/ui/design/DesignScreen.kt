@@ -670,7 +670,7 @@ private fun HexColorField(value: String, onChange: (String) -> Unit) {
     val hex = parseHexColor(value)
     val invalid = value.isNotBlank() && hex == null
     OutlinedTextField(
-        value, { onChange(it.trim().take(7)) },
+        value, onChange,
         label = { Text("Custom colour code") },
         placeholder = { Text("#A1B2C3") },
         singleLine = true,

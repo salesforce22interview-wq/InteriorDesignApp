@@ -73,14 +73,14 @@ fun RoomRequirementsDialog(initial: AreaEntity, onDismiss: () -> Unit, onSave: (
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = customTag,
-                        onValueChange = { customTag = it.replace(",", "") },
+                        onValueChange = { customTag = it },
                         label = { Text("Add other") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(enabled = customTag.isNotBlank(), onClick = {
-                        val t = customTag.trim()
+                    TextButton(enabled = customTag.replace(",", "").isNotBlank(), onClick = {
+                        val t = customTag.replace(",", " ").trim()
                         if (t !in tags) tags.add(t)
                         customTag = ""
                     }) { Text("Add") }

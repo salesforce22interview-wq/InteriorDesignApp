@@ -33,9 +33,11 @@ import com.vk.interiornotes.design.PlanVision
 import com.vk.interiornotes.sketch.LengthUnit
 import com.vk.interiornotes.util.GeminiClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /** Vision model for floor plans: reads drawings far better than the light default model (free tier: 20 requests a day). */
 private const val PLAN_MODEL = "gemini-3.8-flash"
@@ -59,6 +61,8 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
     val feet = unit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
     var status by remember { mutableStateOf<String?>(null) }
     var read by remember { mutableStateOf<PlanRead?>(null) }
+    var aiJob by remember { mutableStateOf<Job?>(null) }
+    var fallbackRead by remember { mutableStateOf<PlanRead?>(null) }
 
     fun fail(msg: String) {
         status = null
@@ -78,75 +82,83 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
             var attempt = 0
             while (true) {
                 try {
-                    return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 150_000, model = model)
+                    return container.gemini.generate(prompt, images = images, fast = false, timeoutMs = 25_000, model = model)
                 } catch (e: GeminiClient.AiException) {
                     last = e
                     val nextModel = e.daily || e.code == 404 || e.code == 400 || e.code == 403
-                    if (nextModel || ++attempt > 2) break
+                    if (nextModel || ++attempt > 1) break
                     say("Gemini is busy, trying again…")
-                    delay(if (e.code == 429) 15_000L else 4_000L)
+                    delay(2_000L)
                 }
             }
         }
         throw last ?: IllegalStateException("Gemini did not answer")
     }
 
-    /** Reads every room at once with AI; when that fails and [offline] is given, opens the manual review on it instead. */
+    /** Reads every room at once with AI (30 s cap); when that fails or times out and [offline] is given, opens the manual review instead. */
     fun runAiRead(path: String, initialW: Int, initialH: Int, offline: PlanRead? = null) {
         if (!container.gemini.enabled) {
             Toast.makeText(context, "Add a Gemini API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
             offline?.let { read = it }
             return
         }
+        fallbackRead = offline
         status = "Reading with AI…"
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    var w = initialW; var h = initialH
-                    say("Finding the rooms with AI…")
-                    val jpeg = GeminiClient.jpegForUpload(path, maxSide = 2000) ?: error("Could not read that image")
-                    var plan = FloorPlan.parse(ask(FloorPlan.PROMPT, listOf(jpeg)))
-                    if (plan.rooms.isEmpty()) error("No rooms found on that image. Try a clearer floor plan.")
-                    if (plan.rotation != 0) {
-                        PlanImage.rotate(path, plan.rotation)?.let { (rw, rh) ->
-                            w = rw; h = rh
-                            plan = FloorPlan.rotate(plan, plan.rotation)
+        aiJob?.cancel()
+        aiJob = scope.launch {
+            val result = runCatching {
+                withTimeout(30_000L) {
+                    withContext(Dispatchers.IO) {
+                        var w = initialW; var h = initialH
+                        say("Finding the rooms with AI…")
+                        val jpeg = GeminiClient.jpegForUpload(path, maxSide = 2000) ?: error("Could not read that image")
+                        var plan = FloorPlan.parse(ask(FloorPlan.PROMPT, listOf(jpeg)))
+                        if (plan.rooms.isEmpty()) error("No rooms found on that image. Try a clearer floor plan.")
+                        if (plan.rotation != 0) {
+                            PlanImage.rotate(path, plan.rotation)?.let { (rw, rh) ->
+                                w = rw; h = rh
+                                plan = FloorPlan.rotate(plan, plan.rotation)
+                            }
                         }
-                    }
-                    val mask = PlanVision.load(path)
-                    plan = runCatching { FloorPlan.refine(plan, mask, w.toFloat(), h.toFloat()) }.getOrDefault(plan)
+                        val mask = PlanVision.load(path)
+                        plan = runCatching { FloorPlan.refine(plan, mask, w.toFloat(), h.toFloat()) }.getOrDefault(plan)
 
-                    val boxes = plan.rooms.map { r ->
-                        r.box.takeIf { it.size >= 4 }?.let { b ->
-                            floatArrayOf(minOf(b[1], b[3]) / 1000f * w, minOf(b[0], b[2]) / 1000f * h, maxOf(b[1], b[3]) / 1000f * w, maxOf(b[0], b[2]) / 1000f * h)
+                        val boxes = plan.rooms.map { r ->
+                            r.box.takeIf { it.size >= 4 }?.let { b ->
+                                floatArrayOf(minOf(b[1], b[3]) / 1000f * w, minOf(b[0], b[2]) / 1000f * h, maxOf(b[1], b[3]) / 1000f * w, maxOf(b[0], b[2]) / 1000f * h)
+                            }
                         }
-                    }
-                    val crops = PlanImage.roomCrops(path, boxes, side = 768)
-                    say("Reading the rooms up close…")
-                    val rooms = plan.rooms.toMutableList()
-                    val batches = rooms.indices.filter { crops[it] != null }.chunked(8)
-                    for ((n, batch) in batches.withIndex()) {
-                        if (batches.size > 1) say("Reading the rooms up close… part ${n + 1} of ${batches.size}")
-                        val reads = runCatching {
-                            FloorPlan.parseRoomReads(ask(FloorPlan.roomsPrompt(batch.map { rooms[it] }), batch.map { crops[it]!!.jpeg }), batch.size)
-                        }.getOrElse { List(batch.size) { null } }
-                        batch.forEachIndexed { k, i ->
-                            val rr = reads[k] ?: return@forEachIndexed
-                            rooms[i] = runCatching { FloorPlan.mergeRoomRead(rooms[i], rr, crops[i]!!.rect, w.toFloat(), h.toFloat(), mask) }.getOrDefault(rooms[i])
+                        val crops = PlanImage.roomCrops(path, boxes, side = 768)
+                        say("Reading the rooms up close…")
+                        val rooms = plan.rooms.toMutableList()
+                        val batches = rooms.indices.filter { crops[it] != null }.chunked(8)
+                        for ((n, batch) in batches.withIndex()) {
+                            if (batches.size > 1) say("Reading the rooms up close… part ${n + 1} of ${batches.size}")
+                            val reads = runCatching {
+                                FloorPlan.parseRoomReads(ask(FloorPlan.roomsPrompt(batch.map { rooms[it] }), batch.map { crops[it]!!.jpeg }), batch.size)
+                            }.getOrElse { List(batch.size) { null } }
+                            batch.forEachIndexed { k, i ->
+                                val rr = reads[k] ?: return@forEachIndexed
+                                rooms[i] = runCatching { FloorPlan.mergeRoomRead(rooms[i], rr, crops[i]!!.rect, w.toFloat(), h.toFloat(), mask) }.getOrDefault(rooms[i])
+                            }
                         }
+                        val texts = runCatching { PlanOcr.read(path) }.getOrDefault(emptyList())
+                        PlanRead(path, w, h, runCatching { FloorPlan.shareDoors(rooms, w.toFloat(), h.toFloat()) }.getOrDefault(rooms), mask, texts)
                     }
-                    val texts = runCatching { PlanOcr.read(path) }.getOrDefault(emptyList())
-                    PlanRead(path, w, h, runCatching { FloorPlan.shareDoors(rooms, w.toFloat(), h.toFloat()) }.getOrDefault(rooms), mask, texts)
                 }
             }
+            aiJob = null
+            fallbackRead = null
             result.onSuccess { status = null; read = it }
                 .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException) return@onFailure
                     status = null
+                    val reason = if (it is kotlinx.coroutines.TimeoutCancellationException) "AI took too long" else (it.message ?: "error")
                     if (offline != null) {
                         read = offline
-                        Toast.makeText(context, "AI read failed (${it.message}). Drag a box around each room instead.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "$reason. Drag a box around each room instead.", Toast.LENGTH_LONG).show()
                     } else {
-                        Toast.makeText(context, "AI read failed: ${it.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "AI read failed: $reason", Toast.LENGTH_LONG).show()
                     }
                 }
         }
@@ -232,7 +244,24 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
                     )
                 }
             },
-            confirmButton = {},
+            confirmButton = {
+                val fb = fallbackRead
+                if (fb != null) {
+                    TextButton(onClick = {
+                        aiJob?.cancel()
+                        aiJob = null
+                        fallbackRead = null
+                        status = null
+                        read = fb
+                    }) { Text("Use offline") }
+                } else if (aiJob != null) {
+                    TextButton(onClick = {
+                        aiJob?.cancel()
+                        aiJob = null
+                        status = null
+                    }) { Text("Cancel") }
+                }
+            },
         )
     }
 

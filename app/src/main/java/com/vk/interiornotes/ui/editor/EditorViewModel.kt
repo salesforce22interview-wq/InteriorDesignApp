@@ -299,7 +299,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     fun autoSketch() {
         val path = item?.photoPath ?: return
         if (!container.gemini.enabled) {
-            message = "Auto-sketch needs a free Gemini API key: My business → AI design assistant"
+            message = "Auto-sketch needs a free Gemini API key: tap the Inteqo logo (top-left) → AI design assistant"
             return
         }
         if (autoSketching) return

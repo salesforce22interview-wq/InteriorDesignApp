@@ -43,7 +43,7 @@ class GeminiClient(private val prefs: Prefs) {
         model: String = prefs.aiModel,
     ): String {
         val key = prefs.aiKey.trim()
-        if (key.isEmpty()) throw AiException("AI is off: add a Gemini API key in My business")
+        if (key.isEmpty()) throw AiException("AI is off: add a Gemini API key in Inteqo menu → AI design assistant")
         val body = buildJsonObject {
             put("contents", buildJsonArray {
                 add(buildJsonObject {
@@ -85,9 +85,9 @@ class GeminiClient(private val prefs: Prefs) {
                 val daily = code == 429 && (text.contains("PerDay", true) || apiMsg.contains("per day", true))
                 throw AiException(
                     when {
-                        code == 400 && apiMsg.contains("API key", true) -> "Gemini API key is not valid. Check it in My business"
+                        code == 400 && apiMsg.contains("API key", true) -> "Gemini API key is not valid. Check it in Inteqo menu → AI design assistant"
                         code == 403 -> "Gemini key not allowed: $apiMsg"
-                        code == 404 -> "Model \"$model\" isn't available for this key. Set the model to $DEFAULT_AI_MODEL in My business"
+                        code == 404 -> "Model \"$model\" isn't available for this key. Set the model to $DEFAULT_AI_MODEL in Inteqo menu → AI design assistant"
                         daily -> "Gemini's free daily limit for $model is used up (resets at 1:30 PM India time)"
                         code == 429 -> "Gemini free quota used up for now. Try again in a minute"
                         code >= 500 -> "Gemini is busy (HTTP $code). Try again"

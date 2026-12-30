@@ -1,6 +1,8 @@
 package com.vk.interiornotes.ui.projects
 
 import com.vk.interiornotes.FeatureFlags
+import com.vk.interiornotes.ui.settings.AiSettingsDialog
+import com.vk.interiornotes.ui.settings.BusinessCardDialog
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -31,6 +33,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
@@ -114,6 +118,10 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var deleting by remember { mutableStateOf<ProjectWithCount?>(null) }
     var showBin by remember { mutableStateOf(false) }
+    var appMenu by remember { mutableStateOf(false) }
+    var businessMenu by remember { mutableStateOf(false) }
+    var showAi by remember { mutableStateOf(false) }
+    var showCard by remember { mutableStateOf(false) }
     var purging by remember { mutableStateOf<ProjectEntity?>(null) }
     var showBackup by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
@@ -172,34 +180,56 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Image(
-                            painter = painterResource(R.drawable.inteqo_logo),
-                            contentDescription = "Inteqo",
-                            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
-                        )
-                        Text(branding.title.ifBlank { "Inteqo" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                },
-                actions = {
-                    if (!AppUpdater.running) IconButton(onClick = {
-                        Toast.makeText(context, "Checking for updates… keep working, it runs in the background", Toast.LENGTH_SHORT).show()
-                        val app = context.applicationContext
-                        AppUpdater.start(context) { msg -> Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
-                    }) { Icon(Icons.Default.CloudDownload, "Update app") }
-                    if (FeatureFlags.BACKUP_RESTORE) {
-                        if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
-                        else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
-                    }
-                    if (FeatureFlags.RECYCLE_BIN) {
-                        IconButton(onClick = { showBin = true }) {
-                            Icon(
-                                if (deletedProjects.isNotEmpty()) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                                "Recycle Bin (${deletedProjects.size})",
+                    Box {
+                        Row(
+                            Modifier.clip(RoundedCornerShape(10.dp)).clickable { appMenu = true }.padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.inteqo_logo),
+                                contentDescription = "Inteqo menu",
+                                modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
+                            )
+                            Text(branding.title.ifBlank { "Inteqo" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        DropdownMenu(expanded = appMenu, onDismissRequest = { appMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (AppUpdater.running) "Checking for updates…" else "Check for updates") },
+                                leadingIcon = { Icon(Icons.Default.CloudDownload, null) },
+                                enabled = !AppUpdater.running,
+                                onClick = {
+                                    appMenu = false
+                                    Toast.makeText(context, "Checking for updates… keep working, it runs in the background", Toast.LENGTH_SHORT).show()
+                                    val app = context.applicationContext
+                                    AppUpdater.start(context) { msg -> Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+                                },
+                            )
+                            if (FeatureFlags.BACKUP_RESTORE) DropdownMenuItem(
+                                text = { Text(if (backupBusy) "Backing up…" else "Backup & restore") },
+                                leadingIcon = { Icon(Icons.Default.CloudSync, null) },
+                                enabled = !backupBusy,
+                                onClick = { appMenu = false; showBackup = true },
+                            )
+                            if (FeatureFlags.RECYCLE_BIN) DropdownMenuItem(
+                                text = { Text(if (deletedProjects.isEmpty()) "Recycle Bin" else "Recycle Bin (${deletedProjects.size})") },
+                                leadingIcon = {
+                                    Icon(if (deletedProjects.isNotEmpty()) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline, null)
+                                },
+                                onClick = { appMenu = false; showBin = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("AI design assistant") },
+                                leadingIcon = { Icon(Icons.Default.AutoAwesome, null) },
+                                onClick = { appMenu = false; showAi = true },
                             )
                         }
                     }
-                    IconButton(onClick = onBranding) {
+                },
+                actions = {
+                    if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
+                    Box {
+                    IconButton(onClick = { businessMenu = true }) {
                         val bmp = logoBmp
                         if (bmp != null) {
                             Image(
@@ -215,6 +245,25 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                         } else {
                             Icon(Icons.Default.Storefront, "My business")
                         }
+                    }
+                    DropdownMenu(expanded = businessMenu, onDismissRequest = { businessMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Edit business profile") },
+                            leadingIcon = { Icon(Icons.Default.Edit, null) },
+                            onClick = { businessMenu = false; onBranding() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Business card") },
+                            leadingIcon = { Icon(Icons.Default.Badge, null) },
+                            onClick = {
+                                businessMenu = false
+                                if (branding.isEmpty) {
+                                    Toast.makeText(context, "Add your business details first", Toast.LENGTH_SHORT).show()
+                                    onBranding()
+                                } else showCard = true
+                            },
+                        )
+                    }
                     }
                 },
             )
@@ -444,6 +493,8 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
             confirmButton = { TextButton(onClick = { showBin = false }) { Text("Close") } },
         )
     }
+    if (showAi) AiSettingsDialog(onDismiss = { showAi = false })
+    if (showCard) BusinessCardDialog(onDismiss = { showCard = false })
     purging?.let { p ->
         ConfirmDialog(
             title = "Delete permanently?",

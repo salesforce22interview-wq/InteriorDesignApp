@@ -218,7 +218,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                             Toast.makeText(
                                 context,
                                 if (vm.aiEnabled) "Gemini AI understands free-form requests"
-                                else "Offline: simple furniture phrases only. Add a free Gemini key in My business → AI design assistant.",
+                                else "Offline: simple furniture phrases only. Add a free Gemini key: tap the Inteqo logo (top-left) → AI design assistant.",
                                 Toast.LENGTH_LONG,
                             ).show()
                         }

@@ -221,13 +221,27 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
         context.startActivity(Intent.createChooser(view, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    /** The branded visiting card as a JPEG, ready to share. */
+    fun exportBusinessCard(): File {
+        val b = prefs.branding
+        val bmp = BusinessCard.render(b)
+        val file = File(exportDir(), "${safeName(b.title.ifBlank { "Inteqo" })}_Business_card.jpg")
+        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        bmp.recycle()
+        return file
+    }
+
     fun share(file: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val (mime, title) = when (file.extension.lowercase()) {
             "pdf" -> "application/pdf" to if (file.name.contains("uote")) "Share quotation" else "Share requirements PDF"
             "dxf" -> "application/octet-stream" to "Share DXF drawing"
             "svg" -> "image/svg+xml" to "Share SVG drawing"
-            "jpg" -> "image/jpeg" to if (file.name.contains("3D_design")) "Share 3D design" else "Share sketch image"
+            "jpg" -> "image/jpeg" to when {
+                file.name.contains("Business_card") -> "Share business card"
+                file.name.contains("3D_design") -> "Share 3D design"
+                else -> "Share sketch image"
+            }
             else -> "image/jpeg" to "Share sketch image"
         }
         val send = Intent(Intent.ACTION_SEND).apply {

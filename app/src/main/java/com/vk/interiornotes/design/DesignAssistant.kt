@@ -39,12 +39,12 @@ class DesignAssistant(private val gemini: GeminiClient) {
             note = if (res != null) res.reply.ifBlank { null }
             else "AI: ${ai.exceptionOrNull()?.message ?: "failed"}. Used offline mode."
         } else if (imageBytes != null) {
-            return Reply(design, emptyList(), usedAi = false, note = "Reference photos need a Gemini API key in My business → AI design assistant.")
+            return Reply(design, emptyList(), usedAi = false, note = "Reference photos need a Gemini API key: tap the Inteqo logo (top-left) → AI design assistant.")
         }
         val commands = DesignPhraseParser.parse(text, design)
         if (commands.isEmpty()) {
             val hint = if (gemini.enabled) "" else
-                " Offline mode only knows furniture words (wardrobe, bed, loft, side table, dresser). Add a Gemini key in My business for free-form requests."
+                " Offline mode only knows furniture words (wardrobe, bed, loft, side table, dresser). Add a Gemini key (Inteqo logo → AI design assistant) for free-form requests."
             return Reply(design, emptyList(), usedAi = false,
                 note = (note?.let { "$it " } ?: "") + "Didn't understand \"$text\"." + hint)
         }

@@ -98,7 +98,7 @@ fun FloorPlanImport(projectId: Long, open: Boolean, onClose: () -> Unit) {
     /** Reads every room at once with AI (30 s cap); when that fails or times out and [offline] is given, opens the manual review instead. */
     fun runAiRead(path: String, initialW: Int, initialH: Int, offline: PlanRead? = null) {
         if (!container.gemini.enabled) {
-            Toast.makeText(context, "Add a Gemini API key in My business → AI design assistant to use AI reading.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Add a Gemini API key (tap the Inteqo logo on the home screen → AI design assistant) to use AI reading.", Toast.LENGTH_LONG).show()
             offline?.let { read = it }
             return
         }

@@ -88,6 +88,9 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
     var email by remember { mutableStateOf(initial.email) }
     var locationName by remember { mutableStateOf(initial.site) }
     var notes by remember { mutableStateOf(initial.notes) }
+    val speak = com.vk.interiornotes.ui.common.rememberVoiceInput("Speak project notes…") { spoken ->
+        notes = if (notes.isBlank()) spoken else "$notes\n$spoken"
+    }
     var status by remember { mutableStateOf(initial.projectStatus) }
     var measuredBy by remember {
         mutableStateOf(if (initial.id == 0L && initial.measuredBy.isBlank()) container.prefs.lastMeasuredBy else initial.measuredBy)
@@ -266,6 +269,9 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
                 FormSection(Icons.Default.EditNote, "Notes") {
                     OutlinedTextField(notes, { notes = it }, label = { Text("Budget, style, timeline…") },
                         minLines = 3, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        trailingIcon = {
+                            IconButton(onClick = speak) { Icon(Icons.Default.Mic, "Voice note") }
+                        },
                         modifier = Modifier.fillMaxWidth())
                 }
             }

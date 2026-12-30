@@ -30,6 +30,7 @@ enum class FurnitureKind(
     BOOKSHELF("Bookshelf", 900f, 350f, 1800f, Finish.OAK, "Bookshelf"),
     KITCHEN_COUNTER("Kitchen counter", 2100f, 600f, 850f, Finish.WHITE, "Kitchen Counter"),
     WALL_PANEL("Wall panel", 1500f, 40f, 2400f, Finish.TEAK, "Wall Panelling"),
+    WALLPAPER("Wallpaper", 1800f, 10f, 1500f, Finish.BEIGE, "Wallpaper"),
     POOJA_THALI("Pooja thali / diya shelf", 450f, 250f, 120f, Finish.TEAK, "Pooja Unit"),
     POOJA_BELL("Mandir bell / arch", 300f, 150f, 350f, Finish.TEAK, "Pooja Unit"),
     /** Any other box drawn on a wall sketch (fridge, table, AC, niche...); shown with its sketch label. */
@@ -89,6 +90,8 @@ data class DesignItem(
      * 0..1 across the unit's front face, x left to right as seen from inside the room, y top to bottom.
      */
     val outline: List<Float>? = null,
+    /** Optional photo file path (e.g. custom wallpaper / mural image) drawn on the unit's front face in 3D. */
+    val imagePath: String? = null,
 ) {
     /** Share of the front face the [outline] covers; 1 for a plain box. */
     val faceFill: Double
@@ -208,6 +211,8 @@ data class DesignCommand(
     val lengthMm: Float? = null,
     val heightMm: Float? = null,
     val depthMm: Float? = null,
+    val elevationMm: Float? = null,
+    val offsetMm: Float? = null,
     val bedSize: String? = null,
     val finish: String? = null,
     val style: String? = null,
@@ -243,6 +248,7 @@ fun parseKind(s: String?): FurnitureKind? {
         k.contains("pooja") || k.contains("puja") || k.contains("mandir") || k.contains("temple") -> FurnitureKind.POOJA_UNIT
         k.contains("book") || k.contains("shelf") || k.contains("shelves") -> FurnitureKind.BOOKSHELF
         k.contains("kitchen") || k.contains("counter") -> FurnitureKind.KITCHEN_COUNTER
+        k.contains("wallpaper") || k.contains("wall paper") || k.contains("mural") || k.contains("wall art") || k.contains("poster") -> FurnitureKind.WALLPAPER
         k.contains("panel") || k.contains("fluted") || k.contains("louv") -> FurnitureKind.WALL_PANEL
         k.contains("mirror") -> FurnitureKind.MIRROR
         k.contains("dress") || k.contains("vanity") -> FurnitureKind.DRESSER

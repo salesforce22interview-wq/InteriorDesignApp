@@ -64,7 +64,7 @@ object DesignPlanner {
     private fun defaultWall(d: RoomDesign, kind: FurnitureKind): Wall = when (kind) {
         FurnitureKind.WARDROBE -> Wall.LEFT
         FurnitureKind.LOFT -> d.items.lastOrNull { it.kind == FurnitureKind.WARDROBE }?.wall ?: Wall.LEFT
-        FurnitureKind.BED, FurnitureKind.SIDE_TABLE, FurnitureKind.SOFA, FurnitureKind.KITCHEN_COUNTER, FurnitureKind.WALL_PANEL ->
+        FurnitureKind.BED, FurnitureKind.SIDE_TABLE, FurnitureKind.SOFA, FurnitureKind.KITCHEN_COUNTER, FurnitureKind.WALL_PANEL, FurnitureKind.WALLPAPER ->
             d.items.lastOrNull { it.kind == FurnitureKind.BED }?.wall ?: Wall.BACK
         FurnitureKind.DRESSER, FurnitureKind.STUDY_TABLE, FurnitureKind.MIRROR, FurnitureKind.WINDOW_SEATING,
         FurnitureKind.POOJA_UNIT, FurnitureKind.POOJA_THALI, FurnitureKind.POOJA_BELL, FurnitureKind.BOOKSHELF -> Wall.RIGHT
@@ -100,11 +100,13 @@ object DesignPlanner {
             kind == FurnitureKind.LOFT && ward != null -> ward.length
             else -> kind.length
         }.coerceIn(300f, wl)
+        val minDepth = if (kind == FurnitureKind.WALLPAPER) 10f else 25f
         val depth = (c.depthMm ?: if (kind == FurnitureKind.BED) bed?.second ?: kind.depth else kind.depth)
-            .coerceIn(25f, otherLen * 0.8f)
+            .coerceIn(minDepth, otherLen * 0.8f)
 
-        var elevation = when (kind) {
+        var elevation = c.elevationMm?.coerceIn(0f, max(0f, d.height - 100f)) ?: when (kind) {
             FurnitureKind.MIRROR -> 1050f
+            FurnitureKind.WALLPAPER -> if (c.toCeiling == true) 0f else 1000f
             FurnitureKind.POOJA_THALI -> 900f
             FurnitureKind.POOJA_BELL -> 1700f
             else -> 0f
@@ -131,13 +133,16 @@ object DesignPlanner {
             FurnitureKind.LOFT -> ward?.offset ?: 0f
             else -> (wl - length) / 2
         }
+        val offset = c.offsetMm?.coerceIn(0f, max(0f, wl - length))
+            ?: offsetFor(wall, wl, length, c.position, defaultOffset)
         val item = DesignItem(
             kind = kind, wall = wall,
-            offset = offsetFor(wall, wl, length, c.position, defaultOffset),
+            offset = offset,
             length = length, depth = depth, height = height, elevation = elevation,
             finish = parseFinish(c.finish) ?: kind.defaultFinish,
             style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() },
             customColor = parseHexColor(c.finish),
+            name = c.name?.trim()?.takeIf { it.isNotEmpty() },
         )
         val (placed, clash) = fit(d, item)
         val nd = relinkLofts(d.copy(items = d.items + placed))
@@ -211,24 +216,30 @@ object DesignPlanner {
         else if (finish != target.finish || (customColor == null && target.customColor != null)) changes += "${finish.label.lowercase()} finish"
         if (bed != null && target.kind == FurnitureKind.BED) changes += "${c.bedSize!!.lowercase()} size"
 
-        val moved = wall != target.wall || c.position != null
-        val offset = if (moved) {
-            val fallback = if (wall == target.wall) target.offset else (wl - length) / 2
-            offsetFor(wall, wl, length, c.position, fallback)
-        } else {
-            // Grow around the centre so a resized item stays where it was.
-            (target.offset + (target.length - length) / 2).coerceIn(0f, max(0f, wl - length))
+        val moved = wall != target.wall || c.position != null || c.offsetMm != null
+        val offset = when {
+            c.offsetMm != null -> c.offsetMm.coerceIn(0f, max(0f, wl - length))
+            moved -> {
+                val fallback = if (wall == target.wall) target.offset else (wl - length) / 2
+                offsetFor(wall, wl, length, c.position, fallback)
+            }
+            else -> {
+                // Grow around the centre so a resized item stays where it was.
+                (target.offset + (target.length - length) / 2).coerceIn(0f, max(0f, wl - length))
+            }
         }
+        val elevation = c.elevationMm?.coerceIn(0f, max(0f, d.height - height)) ?: target.elevation
+        if (abs(elevation - target.elevation) > 1f) changes += "elevation ${formatLen(elevation, feet)}"
         if (wall != target.wall) changes += "moved to ${wall.label.lowercase()}"
         else if (c.position != null) changes += "moved to ${c.position.lowercase()}"
-        if (target.kind == FurnitureKind.LOFT && height + target.elevation > d.height) height = d.height - target.elevation
+        if (target.kind == FurnitureKind.LOFT && height + elevation > d.height) height = d.height - elevation
         length = min(length, wl)
 
         val style = c.style?.lowercase()?.trim()?.takeIf { it.isNotEmpty() } ?: target.style
         if (style != target.style && style != null) changes += "$style style"
-        val name = if (target.kind == FurnitureKind.CUSTOM) c.name?.trim()?.takeIf { it.isNotEmpty() } ?: target.name else target.name
+        val name = c.name?.trim()?.takeIf { it.isNotEmpty() } ?: target.name
         if (name != target.name && name != null) changes += "renamed to $name"
-        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, finish = finish, style = style, customColor = customColor, name = name)
+        var updated = target.copy(wall = wall, offset = offset, length = length, depth = depth, height = height, elevation = elevation, finish = finish, style = style, customColor = customColor, name = name)
         val others = d.copy(items = d.items.filterNot { it.id == target.id })
         val (placed, clash) = fit(others, updated)
         updated = placed
@@ -269,9 +280,11 @@ object DesignPlanner {
         return item to true
     }
 
-    /** A loft and a wardrobe on the same wall are re-stacked by [relinkLofts], so they never block each other. */
-    private fun stacked(a: DesignItem, b: DesignItem): Boolean = a.wall == b.wall &&
-        setOf(a.kind, b.kind) == setOf(FurnitureKind.WARDROBE, FurnitureKind.LOFT)
+    /** A loft and a wardrobe on the same wall are re-stacked by [relinkLofts], and wallpaper is flush on the wall behind furniture. */
+    private fun stacked(a: DesignItem, b: DesignItem): Boolean = a.wall == b.wall && (
+        setOf(a.kind, b.kind) == setOf(FurnitureKind.WARDROBE, FurnitureKind.LOFT) ||
+            (a.kind == FurnitureKind.WALLPAPER) != (b.kind == FurnitureKind.WALLPAPER)
+        )
 
     /** Keeps lofts sitting on top of the wardrobe below them and under the ceiling. */
     private fun relinkLofts(d: RoomDesign): RoomDesign = d.copy(items = d.items.map { l ->

@@ -1,8 +1,11 @@
 package com.vk.interiornotes.design
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
@@ -23,6 +26,8 @@ class DesignRenderer(private val density: Float) {
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bitmaps = mutableMapOf<String, Bitmap?>()
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#212529") }
     private val accent = Color.parseColor("#E8590C")
     private val wallColor = Color.parseColor("#EFE9E1")
@@ -525,7 +530,35 @@ class DesignRenderer(private val density: Float) {
             stroke.strokeWidth = if (selected) dp(2.2f) else dp(0.9f)
             canvas.drawPath(path, stroke)
         }
+        if (p.item.imagePath != null) drawFrontImage(canvas, v, p)
         if (p.detail != Detail.NONE) drawFrontDetail(canvas, v, p)
+    }
+
+    /** Perspective-maps a custom photo (e.g. wallpaper / mural) onto the room-facing front face of [p]. */
+    private fun drawFrontImage(canvas: Canvas, v: View3D, p: Part) {
+        val path = p.item.imagePath ?: return
+        val n = when (p.item.wall) {
+            Wall.BACK -> floatArrayOf(0f, 1f, 0f)
+            Wall.FRONT -> floatArrayOf(0f, -1f, 0f)
+            Wall.LEFT -> floatArrayOf(1f, 0f, 0f)
+            Wall.RIGHT -> floatArrayOf(-1f, 0f, 0f)
+        }
+        if (!v.visible(n[0], n[1], n[2])) return
+        val bmp = bitmaps.getOrPut(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() } ?: return
+        val b = p.box
+        fun at(s: Float, z: Float): PointF = when (p.item.wall) {
+            Wall.BACK -> v.pt(b.x + s * b.w, b.y2, z)
+            Wall.FRONT -> v.pt(b.x + s * b.w, b.y, z)
+            Wall.LEFT -> v.pt(b.x2, b.y + s * b.d, z)
+            Wall.RIGHT -> v.pt(b.x, b.y + s * b.d, z)
+        }
+        val sL = if (p.item.wall.leftIsLow) 0f else 1f
+        val sR = 1f - sL
+        val tl = at(sL, b.z2); val tr = at(sR, b.z2); val br = at(sR, b.z); val bl = at(sL, b.z)
+        val src = floatArrayOf(0f, 0f, bmp.width.toFloat(), 0f, bmp.width.toFloat(), bmp.height.toFloat(), 0f, bmp.height.toFloat())
+        val dst = floatArrayOf(tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y)
+        val m = Matrix()
+        if (m.setPolyToPoly(src, 0, dst, 0, 4)) canvas.drawBitmap(bmp, m, bmpPaint)
     }
 
     /** Shutter / drawer lines on the face that looks into the room. */

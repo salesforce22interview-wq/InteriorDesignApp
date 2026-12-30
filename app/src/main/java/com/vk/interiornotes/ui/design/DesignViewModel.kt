@@ -293,6 +293,28 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         design = DesignPlanner.resizeHeight(d, id, height)
     }
 
+    /** Attaches a gallery photo (e.g. custom wallpaper / mural) to the selected unit's front face. */
+    fun setSelectedImage(uri: Uri?) {
+        val d = design ?: return
+        val id = selectedId ?: return
+        if (uri == null) {
+            pushUndo()
+            design = d.copy(items = d.items.map { if (it.id == id) it.copy(imagePath = null) else it })
+            save()
+            return
+        }
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                runCatching { container.photos.import(uri, maxSide = 1024).absolutePath }.getOrNull()
+            } ?: return@launch
+            val cur = design ?: return@launch
+            pushUndo()
+            design = cur.copy(items = cur.items.map { if (it.id == id) it.copy(imagePath = path) else it })
+            log += LogEntry("Applied custom photo to selected unit.", fromUser = false)
+            save()
+        }
+    }
+
     /** Turns the selected unit to the next wall clockwise (one undo step). */
     fun rotateSelected() {
         val d = design ?: return

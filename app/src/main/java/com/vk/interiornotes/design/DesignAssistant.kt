@@ -74,20 +74,21 @@ Room in mm: width ${design.width.roundToInt()} (back and front walls), depth ${d
 Current items: $items
 Selected item id: ${selectedId ?: "none"}
 
-Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit, mirror, window_seating, crockery, sofa, shoe_rack, pooja_unit, bookshelf, kitchen_counter, wall_panel.
+Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit, mirror, window_seating, crockery, sofa, shoe_rack, pooja_unit, bookshelf, kitchen_counter, wall_panel, wallpaper.
 Walls: back, front, left, right.
 position: center, left, right (as seen standing in the room facing that wall), or both (side tables).
 Actions: add, update (resize, recolour or move an existing item), remove, clear (all furniture), room (set room size).
 Use update, not add, when that item already exists unless the designer clearly wants another one.
-Sizes are millimetres (1 ft = 304.8 mm, 1 in = 25.4 mm). lengthMm runs along the wall, depthMm into the room.
+Sizes are millimetres (1 ft = 304.8 mm, 1 in = 25.4 mm). lengthMm runs along the wall, depthMm into the room, elevationMm is height off the floor, offsetMm is distance from the wall's 0 end.
 fullWall true for full wall / wall to wall. toCeiling true for floor to ceiling. bedSize: single, double, queen or king.
 finish: oak, walnut, teak, white, grey, beige, black, blue, green or pink.
 style: for mirror use "rect", "round", "arch", or "oval".
+For wallpaper, murals, mirrors or panels placed in a specific gap (e.g. behind a bed, above a bed headboard ~1050 mm up to under a loft's elevationMm), calculate exact wall, offsetMm, lengthMm, elevationMm, and heightMm from Current items, and set name (e.g. "Lord Krishna Wallpaper").
 Leave out any size the designer did not say; the app applies standard sizes and keeps a loft on top of its wardrobe.
 If the request is a question or a suggestion request, still propose a sensible layout as commands and explain it in reply.
 The request may be English, Hindi, Telugu or mixed.$refNote
 
-Command fields: action, item, wall, position, fullWall, toCeiling, lengthMm, heightMm, depthMm, bedSize, finish, style, roomWidthMm, roomDepthMm, roomHeightMm.
+Command fields: action, item, wall, position, fullWall, toCeiling, offsetMm, elevationMm, lengthMm, heightMm, depthMm, bedSize, finish, style, name, roomWidthMm, roomDepthMm, roomHeightMm.
 Reply only with JSON: {"commands":[...],"reply":"one short sentence for the designer"}
 
 Request: "${request.ifBlank { "Add the furniture shown in the attached reference photo to this room" }}"

@@ -142,6 +142,9 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var roomDialog by remember { mutableStateOf(false) }
     var resetDialog by remember { mutableStateOf(false) }
+    val pickItemPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.setSelectedImage(uri)
+    }
     var addMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -526,6 +529,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
+                    IconButton(onClick = { pickItemPhoto.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, "Set wallpaper / photo") }
                     IconButton(onClick = vm::rotateSelected) { Icon(Icons.Default.RotateRight, "Turn 90° to next wall") }
                     IconButton(onClick = vm::copySelected) { Icon(Icons.Default.ContentCopy, "Copy") }
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }

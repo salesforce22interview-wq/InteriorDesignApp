@@ -550,7 +550,7 @@ class DesignRenderer(private val density: Float) {
         if (p.detail != Detail.NONE) drawFrontDetail(canvas, v, p)
     }
 
-    /** Perspective-maps a custom photo (e.g. wallpaper / mural) onto the room-facing front face of [p]. */
+    /** Maps a custom photo (e.g. wallpaper / mural) onto whichever main face (front or back) of [p] is facing the camera. */
     private fun drawFrontImage(canvas: Canvas, v: View3D, p: Part) {
         val path = p.item.imagePath ?: return
         val n = when (p.item.wall) {
@@ -559,22 +559,24 @@ class DesignRenderer(private val density: Float) {
             Wall.LEFT -> floatArrayOf(1f, 0f, 0f)
             Wall.RIGHT -> floatArrayOf(-1f, 0f, 0f)
         }
-        if (!v.visible(n[0], n[1], n[2])) return
+        val front = v.visible(n[0], n[1], n[2])
+        if (!front && !v.visible(-n[0], -n[1], -n[2])) return
         val bmp = bitmaps.getOrPut(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() } ?: return
         val b = p.box
         fun at(s: Float, z: Float): PointF = when (p.item.wall) {
-            Wall.BACK -> v.pt(b.x + s * b.w, b.y2, z)
-            Wall.FRONT -> v.pt(b.x + s * b.w, b.y, z)
-            Wall.LEFT -> v.pt(b.x2, b.y + s * b.d, z)
-            Wall.RIGHT -> v.pt(b.x, b.y + s * b.d, z)
+            Wall.BACK -> v.pt(b.x + s * b.w, if (front) b.y2 else b.y, z)
+            Wall.FRONT -> v.pt(b.x + s * b.w, if (front) b.y else b.y2, z)
+            Wall.LEFT -> v.pt(if (front) b.x2 else b.x, b.y + s * b.d, z)
+            Wall.RIGHT -> v.pt(if (front) b.x else b.x2, b.y + s * b.d, z)
         }
-        val sL = if (p.item.wall.leftIsLow) 0f else 1f
+        val sL = if (p.item.wall.leftIsLow == front) 0f else 1f
         val sR = 1f - sL
-        val tl = at(sL, b.z2); val tr = at(sR, b.z2); val br = at(sR, b.z); val bl = at(sL, b.z)
-        val src = floatArrayOf(0f, 0f, bmp.width.toFloat(), 0f, bmp.width.toFloat(), bmp.height.toFloat(), 0f, bmp.height.toFloat())
-        val dst = floatArrayOf(tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y)
+        val tl = at(sL, b.z2); val tr = at(sR, b.z2); val bl = at(sL, b.z)
+        // Orthographic projection turns any rectangle into a parallelogram, so a 3-point affine map is exact and works at every angle.
+        val src = floatArrayOf(0f, 0f, bmp.width.toFloat(), 0f, 0f, bmp.height.toFloat())
+        val dst = floatArrayOf(tl.x, tl.y, tr.x, tr.y, bl.x, bl.y)
         val m = Matrix()
-        if (m.setPolyToPoly(src, 0, dst, 0, 4)) canvas.drawBitmap(bmp, m, bmpPaint)
+        if (m.setPolyToPoly(src, 0, dst, 0, 3)) canvas.drawBitmap(bmp, m, bmpPaint)
     }
 
     /** Shutter / drawer lines on the face that looks into the room. */

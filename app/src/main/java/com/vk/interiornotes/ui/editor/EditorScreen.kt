@@ -416,10 +416,29 @@ private fun BottomPanel(vm: EditorViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     com.vk.interiornotes.sketch.ShapeKind.entries.forEach { k ->
+                        val selected = vm.activeShape == k
+                        val strokeColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        val fillColor = strokeColor.copy(alpha = if (selected) 0.22f else 0.10f)
                         FilterChip(
-                            selected = vm.activeShape == k,
+                            selected = selected,
                             onClick = { vm.activeShape = k },
-                            label = { Text(k.label) },
+                            label = {
+                                Canvas(Modifier.size(22.dp)) {
+                                    val pad = 2.dp.toPx()
+                                    val w = size.width - pad * 2
+                                    val h = size.height - pad * 2
+                                    val path = androidx.compose.ui.graphics.Path().apply {
+                                        k.unit.forEachIndexed { idx, pt ->
+                                            val x = pad + pt.x * w
+                                            val y = pad + pt.y * h
+                                            if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                                        }
+                                        close()
+                                    }
+                                    drawPath(path, color = fillColor)
+                                    drawPath(path, color = strokeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()))
+                                }
+                            },
                         )
                     }
                 }

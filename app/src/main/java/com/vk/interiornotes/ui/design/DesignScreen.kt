@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
@@ -434,6 +436,13 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         }
                     }
                 }
+                DesignViewModel.clipboard?.let { clip ->
+                    AssistChip(
+                        onClick = vm::pasteCopied,
+                        label = { Text("Paste ${clip.displayName}") },
+                        leadingIcon = { Icon(Icons.Default.ContentPaste, null, Modifier.size(16.dp)) },
+                    )
+                }
                 design?.items?.forEach { item ->
                     FilterChip(
                         selected = item.id == vm.selectedId,
@@ -466,6 +475,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
+                    IconButton(onClick = vm::copySelected) { Icon(Icons.Default.ContentCopy, "Copy") }
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                 }
             }

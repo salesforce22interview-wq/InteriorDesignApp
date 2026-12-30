@@ -222,6 +222,38 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         save()
     }
 
+    fun copySelected() {
+        val sel = selected ?: return
+        clipboard = sel.copy(fromSketch = false)
+        log += LogEntry("Copied ${sel.displayName}. Tap Paste to place a copy.", fromUser = false)
+    }
+
+    fun pasteCopied() {
+        val d = design ?: return
+        val src = clipboard ?: return
+        val wl = d.wallLength(src.wall)
+        val len = src.length.coerceAtMost(wl)
+        val shift = (len + 100f).coerceAtMost(wl)
+        val nextOffset = if (src.offset + shift + len <= wl) src.offset + shift
+        else (src.offset - shift).coerceAtLeast(0f)
+        val copy = src.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            offset = nextOffset.coerceIn(0f, (wl - len).coerceAtLeast(0f)),
+            length = len,
+            fromSketch = false,
+        )
+        pushUndo()
+        design = DesignPlanner.clampToRoom(d.copy(items = d.items + copy))
+        selectedId = copy.id
+        log += LogEntry("Pasted ${copy.displayName} on ${copy.wall.label.lowercase()}.", fromUser = false)
+        save()
+    }
+
+    companion object {
+        /** Shared across rooms so a 3D unit copied in one room can be pasted into another. */
+        var clipboard by mutableStateOf<com.vk.interiornotes.design.DesignItem?>(null)
+    }
+
     fun deleteSelected() {
         val d = design ?: return
         val id = selectedId ?: return

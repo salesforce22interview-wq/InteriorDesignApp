@@ -51,6 +51,8 @@ data class ProjectEntity(
     val quoteSetup: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Non-null while the project is in the 30-day Recycle Bin. */
+    val deletedAt: Long? = null,
 ) {
     val hasMapLocation: Boolean get() = (mapLat != null && mapLng != null) || mapLink.isNotBlank()
     val checkedItems: Set<String> get() = checklist.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()

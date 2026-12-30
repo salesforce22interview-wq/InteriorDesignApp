@@ -33,11 +33,14 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -97,6 +100,8 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val projects by remember { repo.observeProjects() }.collectAsState(initial = null)
+    val deletedProjects by remember { repo.observeDeletedProjects() }.collectAsState(initial = emptyList())
+    LaunchedEffect(Unit) { repo.purgeExpiredProjects(30) }
     val branding = remember { container.prefs.branding }
     val logoBmp by produceState<Bitmap?>(null, branding.logoPath) {
         value = branding.logoPath?.let { path ->
@@ -106,6 +111,8 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ProjectEntity?>(null) }
     var deleting by remember { mutableStateOf<ProjectWithCount?>(null) }
+    var showBin by remember { mutableStateOf(false) }
+    var purging by remember { mutableStateOf<ProjectEntity?>(null) }
     var showBackup by remember { mutableStateOf(false) }
     var backupBusy by remember { mutableStateOf(false) }
 
@@ -180,6 +187,12 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                     }) { Icon(Icons.Default.CloudDownload, "Update app") }
                     if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
                     else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
+                    IconButton(onClick = { showBin = true }) {
+                        Icon(
+                            if (deletedProjects.isNotEmpty()) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
+                            "Recycle Bin (${deletedProjects.size})",
+                        )
+                    }
                     IconButton(onClick = onBranding) {
                         val bmp = logoBmp
                         if (bmp != null) {
@@ -370,10 +383,67 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
     }
     deleting?.let { p ->
         ConfirmDialog(
-            title = "Delete project?",
-            message = "\"${p.name}\" and all its rooms, photos and sketches will be deleted.",
+            title = "Move project to Recycle Bin?",
+            message = "\"${p.name}\" will be kept in the Recycle Bin for 30 days with all its rooms, sketches, 3D designs and photos intact.",
             onDismiss = { deleting = null },
-            onConfirm = { deleting = null; scope.launch { repo.deleteProject(p.id) } },
+            onConfirm = {
+                deleting = null
+                scope.launch {
+                    repo.moveProjectToBin(p.id)
+                    Toast.makeText(context, "Moved \"${p.name}\" to Recycle Bin (30 days)", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+    if (showBin) {
+        AlertDialog(
+            onDismissRequest = { showBin = false },
+            title = { Text("Recycle Bin (${deletedProjects.size})") },
+            text = {
+                if (deletedProjects.isEmpty()) {
+                    Text("No deleted projects. Deleted projects stay here for 30 days before being removed permanently.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Deleted projects are kept with all their rooms, sketches, 3D designs and photos for 30 days.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val now = System.currentTimeMillis()
+                        deletedProjects.forEach { p ->
+                            val daysLeft = (30 - ((now - (p.deletedAt ?: now)) / 86_400_000L)).coerceIn(1L, 30L)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "$daysLeft day${if (daysLeft == 1L) "" else "s"} left",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        repo.restoreProject(p.id)
+                                        Toast.makeText(context, "Restored \"${p.name}\"", Toast.LENGTH_SHORT).show()
+                                    }
+                                }) { Text("Restore") }
+                                IconButton(onClick = { purging = p }) {
+                                    Icon(Icons.Default.Delete, "Delete permanently", tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showBin = false }) { Text("Close") } },
+        )
+    }
+    purging?.let { p ->
+        ConfirmDialog(
+            title = "Delete permanently?",
+            message = "\"${p.name}\" and all its rooms, photos and sketches will be permanently erased. This cannot be undone.",
+            onDismiss = { purging = null },
+            onConfirm = { purging = null; scope.launch { repo.deleteProject(p.id) } },
         )
     }
 }

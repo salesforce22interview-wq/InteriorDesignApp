@@ -6,6 +6,7 @@ import java.io.File
 class Repository(private val db: AppDatabase) {
 
     fun observeProjects() = db.projects().observeAll()
+    fun observeDeletedProjects() = db.projects().observeDeleted()
     suspend fun listAllProjects() = db.projects().listAll()
     fun observeProject(id: Long) = db.projects().observe(id)
     suspend fun getProject(id: Long) = db.projects().get(id)
@@ -13,6 +14,19 @@ class Repository(private val db: AppDatabase) {
     suspend fun saveProject(p: ProjectEntity): Long =
         if (p.id == 0L) db.projects().insert(p)
         else { db.projects().update(p.copy(updatedAt = System.currentTimeMillis())); p.id }
+
+    suspend fun moveProjectToBin(id: Long) {
+        db.projects().setDeletedAt(id, System.currentTimeMillis())
+    }
+
+    suspend fun restoreProject(id: Long) {
+        db.projects().setDeletedAt(id, null)
+    }
+
+    suspend fun purgeExpiredProjects(days: Int = 30) {
+        val cutoff = System.currentTimeMillis() - days * 86_400_000L
+        db.projects().listExpiredIds(cutoff).forEach { deleteProject(it) }
+    }
 
     suspend fun deleteProject(id: Long) {
         val photos = db.requirements().photoPathsForProject(id)

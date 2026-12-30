@@ -11,12 +11,21 @@ interface ProjectDao {
     @Query(
         """SELECT p.id, p.name, p.clientName, p.site, p.mapLat, p.mapLink, p.status, p.updatedAt,
            (SELECT COUNT(*) FROM areas a WHERE a.projectId = p.id AND LOWER(TRIM(a.name)) != 'floor plan') AS areaCount
-           FROM projects p ORDER BY p.updatedAt DESC"""
+           FROM projects p WHERE p.deletedAt IS NULL ORDER BY p.updatedAt DESC"""
     )
     fun observeAll(): Flow<List<ProjectWithCount>>
 
-    @Query("SELECT * FROM projects ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM projects WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
     suspend fun listAll(): List<ProjectEntity>
+
+    @Query("SELECT * FROM projects WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeDeleted(): Flow<List<ProjectEntity>>
+
+    @Query("SELECT id FROM projects WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")
+    suspend fun listExpiredIds(cutoff: Long): List<Long>
+
+    @Query("UPDATE projects SET deletedAt = :time WHERE id = :id")
+    suspend fun setDeletedAt(id: Long, time: Long?)
 
     @Query("SELECT * FROM projects WHERE id = :id")
     fun observe(id: Long): Flow<ProjectEntity?>

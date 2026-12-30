@@ -402,7 +402,7 @@ private fun BrandHeader(logoSize: Dp) {
             modifier = Modifier.padding(top = 10.dp),
         )
         Text(
-            "Site measurements to signed quotation",
+            "Measure Design Quote",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -359,6 +359,37 @@ object DesignPlanner {
         return d to null
     }
 
+    /**
+     * Turns an item 90° clockwise in plan (Back → Right → Front → Left), keeping its length and depth and its
+     * place along the wall as a fraction of the wall. Returns [d] unchanged when the new spot is blocked.
+     */
+    fun rotate(d: RoomDesign, id: String): RoomDesign {
+        val item = d.items.firstOrNull { it.id == id } ?: return d
+        val next = when (item.wall) {
+            Wall.BACK -> Wall.RIGHT
+            Wall.RIGHT -> Wall.FRONT
+            Wall.FRONT -> Wall.LEFT
+            Wall.LEFT -> Wall.BACK
+        }
+        // Clockwise, the start of a Right or Left wall is at the opposite end from where its offset is measured.
+        val flip = item.wall == Wall.RIGHT || item.wall == Wall.LEFT
+        val wl = max(1f, d.wallLength(item.wall))
+        val frac = ((item.offset + item.length / 2f) / wl).coerceIn(0f, 1f)
+        val f2 = if (flip) 1f - frac else frac
+        val offset = f2 * d.wallLength(next) - item.length / 2f
+        return moveTo(d, id, next, offset)
+    }
+
+    /** Changes an item's height (its top moves; it stays on the floor or on its elevation), avoiding collisions. */
+    fun resizeHeight(d: RoomDesign, id: String, height: Float): RoomDesign {
+        val item = d.items.firstOrNull { it.id == id } ?: return d
+        val h = height.coerceIn(100f, max(100f, d.height - item.elevation))
+        val resized = item.copy(height = h)
+        val others = d.items.filter { it.id != id && !stacked(it, item) }.map { d.box(it) }
+        if (others.any { it.overlaps(d.box(resized)) }) return d
+        return d.copy(items = d.items.map { if (it.id == id) resized else it })
+    }
+
     /** Resizes an item's [offset], [length] and/or [depth] by dragging handles in the plan view. */
     fun resize(d: RoomDesign, id: String, offset: Float, length: Float, depth: Float): RoomDesign {
         val item = d.items.firstOrNull { it.id == id } ?: return d

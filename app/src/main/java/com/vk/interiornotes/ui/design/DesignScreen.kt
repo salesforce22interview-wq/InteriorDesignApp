@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.AlertDialog
@@ -109,6 +111,7 @@ import com.vk.interiornotes.design.parseHexColor
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.verticalScroll
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private val SUGGESTIONS = listOf(
@@ -138,6 +141,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
     var attachedImage by remember { mutableStateOf<Uri?>(null) }
     var editing by remember { mutableStateOf(false) }
     var roomDialog by remember { mutableStateOf(false) }
+    var resetDialog by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -180,6 +184,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = vm::undo, enabled = vm.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                     IconButton(onClick = { roomDialog = true }) { Icon(Icons.Default.Straighten, "Room size") }
+                    IconButton(onClick = { resetDialog = true }) { Icon(Icons.Default.Refresh, "Reset to wall sketches") }
                     if (vm.exporting) CircularProgressIndicator(Modifier.size(24.dp).padding(end = 4.dp))
                     else IconButton(onClick = vm::share, enabled = vm.design?.items?.isNotEmpty() == true) { Icon(Icons.Default.Share, "Share") }
                 },
@@ -227,21 +232,47 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                     var dragStartLen by remember { mutableFloatStateOf(0f) }
                     var dragStartDepth by remember { mutableFloatStateOf(0f) }
                     var dragStartWall by remember { mutableStateOf(Wall.BACK) }
+                    // 3D resize: the handle being dragged, the unit's size when the drag began, and the finger movement so far.
+                    var handle3D by remember { mutableStateOf<DesignRenderer.Handle3D?>(null) }
+                    var handle3DId by remember { mutableStateOf<String?>(null) }
+                    var handle3DStart by remember { mutableStateOf(FloatArray(4)) }
+                    var handle3DTotal by remember { mutableStateOf(FloatArray(2)) }
+                    val touchPx = with(LocalDensity.current) { 28.dp.toPx() }
                     Canvas(
                         Modifier.fillMaxSize()
                             .pointerInput(plan) {
                                 detectTapGestures { pos ->
+                                    val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
                                     if (plan) {
-                                        val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
                                         vm.selectedId = vm.design?.let {
                                             renderer.hitPlan(it, b, pos.x, pos.y)?.id ?: renderer.hitPlanOpening(it, b, pos.x, pos.y)?.id
                                         }
+                                    } else {
+                                        vm.selectedId = vm.design?.let { renderer.hit3D(it, b, yaw, pitch, pos.x, pos.y)?.id }
                                     }
                                 }
                             }
                             .pointerInput(plan) {
                                 detectDragGestures(
                                     onDragStart = start@{ pos ->
+                                        if (!plan) {
+                                            val d = vm.design ?: return@start
+                                            val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                                            val sel = d.items.firstOrNull { it.id == vm.selectedId }
+                                            val hit = sel?.let { s ->
+                                                renderer.handles3D(d, s, b, yaw, pitch)
+                                                    .minByOrNull { h -> hypot((h.at.x - pos.x).toDouble(), (h.at.y - pos.y).toDouble()) }
+                                                    ?.takeIf { h -> hypot((h.at.x - pos.x).toDouble(), (h.at.y - pos.y).toDouble()) <= touchPx }
+                                            }
+                                            if (sel != null && hit != null) {
+                                                handle3D = hit
+                                                handle3DId = sel.id
+                                                handle3DStart = floatArrayOf(sel.offset, sel.length, sel.depth, sel.height)
+                                                handle3DTotal = FloatArray(2)
+                                                vm.beginDrag()
+                                            }
+                                            return@start
+                                        }
                                         if (plan) {
                                             val d = vm.design ?: return@start
                                             val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
@@ -279,17 +310,36 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                                         }
                                     },
                                     onDragEnd = {
-                                        if (dragId != null || dragOpeningId != null) { dragId = null; dragOpeningId = null; dragHandle = null; vm.endDrag() }
+                                        if (handle3DId != null) { handle3DId = null; handle3D = null; vm.endDrag() }
+                                        else if (dragId != null || dragOpeningId != null) { dragId = null; dragOpeningId = null; dragHandle = null; vm.endDrag() }
                                     },
                                     onDragCancel = {
-                                        if (dragId != null || dragOpeningId != null) { dragId = null; dragOpeningId = null; dragHandle = null; vm.endDrag() }
+                                        if (handle3DId != null) { handle3DId = null; handle3D = null; vm.endDrag() }
+                                        else if (dragId != null || dragOpeningId != null) { dragId = null; dragOpeningId = null; dragHandle = null; vm.endDrag() }
                                     },
                                     onDrag = drag@{ change, amount ->
                                         change.consume()
                                         val d = vm.design ?: return@drag
                                         if (!plan) {
-                                            yaw += amount.x * 0.35f
-                                            pitch = (pitch - amount.y * 0.25f).coerceIn(0f, 88f)
+                                            val hd = handle3D
+                                            val hid = handle3DId
+                                            if (hd != null && hid != null) {
+                                                // Finger movement projected onto the unit's world axis, in mm.
+                                                val t = handle3DTotal
+                                                handle3DTotal = floatArrayOf(t[0] + amount.x, t[1] + amount.y)
+                                                val den = (hd.dx * hd.dx + hd.dy * hd.dy).coerceAtLeast(1e-6f)
+                                                val mm = (handle3DTotal[0] * hd.dx + handle3DTotal[1] * hd.dy) / den
+                                                fun snap25(v: Float) = (v / 25f).roundToInt() * 25f
+                                                val s = handle3DStart
+                                                when (hd.kind) {
+                                                    DesignRenderer.Handle3DKind.LENGTH -> vm.dragResize(hid, s[0], snap25(s[1] + mm).coerceAtLeast(300f), s[2])
+                                                    DesignRenderer.Handle3DKind.DEPTH -> vm.dragResize(hid, s[0], s[1], snap25(s[2] + mm).coerceAtLeast(25f))
+                                                    DesignRenderer.Handle3DKind.HEIGHT -> vm.dragHeight(hid, snap25(s[3] + mm))
+                                                }
+                                            } else {
+                                                yaw += amount.x * 0.35f
+                                                pitch = (pitch - amount.y * 0.25f).coerceIn(0f, 88f)
+                                            }
                                         } else {
                                             val b = RectF(0f, 0f, size.width.toFloat(), size.height.toFloat())
                                             val pv = renderer.planView(d, b)
@@ -364,7 +414,8 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                     }
                     Column(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalAlignment = Alignment.End) {
                         Text(
-                            if (plan) "Drag furniture, doors or windows to move (any wall) • drag handles to resize" else "Drag to rotate",
+                            if (plan) "Drag furniture, doors or windows to move (any wall) • drag handles to resize"
+                            else "Drag to orbit • drag a white dot on the selected unit to resize",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF6C757D),
                             modifier = Modifier.padding(top = if (plan) 0.dp else 40.dp),
@@ -475,6 +526,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
+                    IconButton(onClick = vm::rotateSelected) { Icon(Icons.Default.RotateRight, "Turn 90° to next wall") }
                     IconButton(onClick = vm::copySelected) { Icon(Icons.Default.ContentCopy, "Copy") }
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                 }
@@ -558,6 +610,22 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
             editing = false
             vm.apply(cmd)
         }
+    }
+    if (resetDialog) vm.design?.let { d ->
+        val added = d.items.count { !it.fromSketch }
+        AlertDialog(
+            onDismissRequest = { resetDialog = false },
+            title = { Text("Reset to wall sketches?") },
+            text = {
+                Text(
+                    "Sizes, positions, doors and windows go back to the wall sketches. " +
+                        (if (added > 0) "$added unit(s) added only in 3D will be removed. " else "") +
+                        "You can Undo this.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { resetDialog = false; vm.resetToSketches() }) { Text("Reset") } },
+            dismissButton = { TextButton(onClick = { resetDialog = false }) { Text("Cancel") } },
+        )
     }
     if (roomDialog) vm.design?.let { d ->
         RoomSizeDialog(d.width, d.depth, d.height, vm.feet, d.openWalls, d.wallColor, d.floorColor, onDismiss = { roomDialog = false },

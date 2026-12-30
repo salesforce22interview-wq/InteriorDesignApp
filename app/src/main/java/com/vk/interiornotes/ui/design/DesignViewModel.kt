@@ -288,6 +288,48 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         design = DesignPlanner.resize(d, id, offset, length, depth)
     }
 
+    fun dragHeight(id: String, height: Float) {
+        val d = design ?: return
+        design = DesignPlanner.resizeHeight(d, id, height)
+    }
+
+    /** Turns the selected unit to the next wall clockwise (one undo step). */
+    fun rotateSelected() {
+        val d = design ?: return
+        val id = selectedId ?: return
+        val next = DesignPlanner.rotate(d, id)
+        if (next == d) {
+            log += LogEntry("No room to turn this unit on the next wall.", fromUser = false)
+            return
+        }
+        pushUndo()
+        design = next
+        save()
+    }
+
+    /**
+     * Rebuilds the room from the wall sketches: sizes, positions, doors and windows go back to the sketches, and
+     * units that were added only in 3D are removed. One undo step, so it can be reverted.
+     */
+    fun resetToSketches() {
+        val d = design ?: return
+        viewModelScope.launch {
+            val reqs = repo.listRequirements(areaId)
+            val walls = withContext(Dispatchers.Default) { SketchSync.pickWalls(reqs, d) }
+            if (walls.isEmpty()) {
+                log += LogEntry("There are no wall sketches to rebuild from.", fromUser = false)
+                return@launch
+            }
+            val base = d.copy(items = emptyList(), openings = emptyList())
+            val next = withContext(Dispatchers.Default) { SketchSync.derive(walls, base) }
+            pushUndo()
+            design = next
+            selectedId = null
+            log += LogEntry("Rebuilt from the wall sketches. Undo brings back the previous layout.", fromUser = false)
+            save()
+        }
+    }
+
     fun endDrag() {
         val start = dragStart ?: return
         dragStart = null

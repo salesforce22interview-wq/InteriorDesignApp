@@ -9,6 +9,7 @@ import android.graphics.PointF
 import android.graphics.RectF
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -120,7 +121,69 @@ class DesignRenderer(private val density: Float) {
             placeLabel(canvas, item.labelWithSize, at.x, at.y - dp(10f),
                 if (item.id == selectedId) accent else Color.parseColor("#343A40"), placed, small = true)
         }
+        d.items.firstOrNull { it.id == selectedId }?.let { sel ->
+            for (h in handles3D(d, sel, bounds, yawDeg, pitchDeg)) {
+                fill.color = Color.WHITE
+                canvas.drawCircle(h.at.x, h.at.y, dp(8f), fill)
+                stroke.color = accent
+                stroke.strokeWidth = dp(2.4f)
+                stroke.pathEffect = null
+                canvas.drawCircle(h.at.x, h.at.y, dp(8f), stroke)
+            }
+        }
         canvas.restore()
+    }
+
+    enum class Handle3DKind { LENGTH, DEPTH, HEIGHT }
+
+    /**
+     * A drag handle on a selected unit in the 3D view. [at] is where it sits on screen; [dx], [dy] is how far the
+     * screen moves per millimetre along that handle's world axis, so a finger movement can be turned into mm.
+     */
+    class Handle3D(val kind: Handle3DKind, val at: PointF, val dx: Float, val dy: Float)
+
+    /** The three handles of [item]: length at its far end along the wall, depth at its room-facing face, height on top. */
+    fun handles3D(d: RoomDesign, item: DesignItem, bounds: RectF, yawDeg: Float, pitchDeg: Float): List<Handle3D> {
+        val v = View3D(d, yawDeg, pitchDeg, bounds, dp(24f))
+        val b = d.box(item)
+        val cx = b.x + b.w / 2
+        val cy = b.y + b.d / 2
+        val zm = b.z + b.h / 2
+        // Length runs along the wall; depth points into the room. Each entry: anchor point, unit direction.
+        val (len, dep) = when (item.wall) {
+            Wall.BACK -> Triple(b.x2, cy, zm) to Triple(cx, b.y2, zm)
+            Wall.FRONT -> Triple(b.x2, cy, zm) to Triple(cx, b.y, zm)
+            Wall.LEFT -> Triple(cx, b.y2, zm) to Triple(b.x2, cy, zm)
+            Wall.RIGHT -> Triple(cx, b.y2, zm) to Triple(b.x, cy, zm)
+        }
+        val lenDir = if (item.wall.alongX) floatArrayOf(1f, 0f, 0f) else floatArrayOf(0f, 1f, 0f)
+        val depDir = when (item.wall) {
+            Wall.BACK -> floatArrayOf(0f, 1f, 0f)
+            Wall.FRONT -> floatArrayOf(0f, -1f, 0f)
+            Wall.LEFT -> floatArrayOf(1f, 0f, 0f)
+            Wall.RIGHT -> floatArrayOf(-1f, 0f, 0f)
+        }
+        fun handle(kind: Handle3DKind, p: Triple<Float, Float, Float>, dir: FloatArray): Handle3D {
+            val a = v.pt(p.first, p.second, p.third)
+            val t = v.pt(p.first + dir[0], p.second + dir[1], p.third + dir[2])
+            return Handle3D(kind, a, t.x - a.x, t.y - a.y)
+        }
+        return listOf(
+            handle(Handle3DKind.LENGTH, len, lenDir),
+            handle(Handle3DKind.DEPTH, dep, depDir),
+            handle(Handle3DKind.HEIGHT, Triple(cx, cy, b.z2), floatArrayOf(0f, 0f, 1f)),
+        )
+    }
+
+    /** The unit under a tap in the 3D view (nearest projected centre), or null. */
+    fun hit3D(d: RoomDesign, bounds: RectF, yawDeg: Float, pitchDeg: Float, px: Float, py: Float): DesignItem? {
+        val v = View3D(d, yawDeg, pitchDeg, bounds, dp(24f))
+        val reach = dp(44f)
+        return d.items.map { item ->
+            val b = d.box(item)
+            val c = v.pt(b.x + b.w / 2, b.y + b.d / 2, b.z + b.h / 2)
+            item to hypot((c.x - px).toDouble(), (c.y - py).toDouble())
+        }.filter { it.second <= reach }.minByOrNull { it.second }?.first
     }
 
     /** A door or window drawn flush on the inner face of its wall. */

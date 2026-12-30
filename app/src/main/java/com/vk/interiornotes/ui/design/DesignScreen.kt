@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RotateRight
@@ -529,7 +530,10 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
-                    IconButton(onClick = { pickItemPhoto.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, "Set wallpaper / photo") }
+                    IconButton(onClick = { pickItemPhoto.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, "Set or replace photo") }
+                    if (sel.imagePath != null) {
+                        IconButton(onClick = { vm.setSelectedImage(null) }) { Icon(Icons.Default.HideImage, "Remove photo") }
+                    }
                     IconButton(onClick = vm::rotateSelected) { Icon(Icons.Default.RotateRight, "Turn 90° to next wall") }
                     IconButton(onClick = vm::copySelected) { Icon(Icons.Default.ContentCopy, "Copy") }
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }

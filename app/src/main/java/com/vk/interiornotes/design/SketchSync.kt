@@ -300,8 +300,9 @@ object SketchSync {
                         depth = old?.depth ?: defaultDepth(kind), height = h, elevation = elevation,
                         finish = old?.finish ?: kind.defaultFinish, style = old?.style, fromSketch = true,
                         customColor = old?.customColor,
-                        name = label.takeIf { kind == FurnitureKind.CUSTOM && it.isNotEmpty() },
+                        name = label.takeIf { it.isNotEmpty() && (kind == FurnitureKind.CUSTOM || kind == FurnitureKind.WALLPAPER) } ?: old?.name,
                         outline = outlineOf(s),
+                        imagePath = old?.imagePath,
                     )
                 }
             }

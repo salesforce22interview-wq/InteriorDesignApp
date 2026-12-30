@@ -305,7 +305,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         }
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) {
-                runCatching { container.photos.import(uri, maxSide = 1024).absolutePath }.getOrNull()
+                runCatching { container.photos.import(uri, maxSide = 1024)?.path }.getOrNull()
             } ?: return@launch
             val cur = design ?: return@launch
             pushUndo()

@@ -275,7 +275,7 @@ class DesignRenderer(private val density: Float) {
             Wall.RIGHT -> Box3(d.width - t0 - lt, i.offset + s0, z0, lt, ls, h)
         }
         when (i.kind) {
-            FurnitureKind.CUSTOM -> listOf(Part(d.box(i), color, i))
+            FurnitureKind.CUSTOM, FurnitureKind.WALLPAPER -> listOf(Part(d.box(i), color, i))
             FurnitureKind.WARDROBE -> listOf(Part(d.box(i), color, i, Detail.SHUTTERS))
             FurnitureKind.LOFT -> listOf(Part(d.box(i), color, i, Detail.LOFT_SHUTTERS))
             FurnitureKind.SIDE_TABLE -> listOf(Part(d.box(i), color, i, Detail.ONE_DRAWER))

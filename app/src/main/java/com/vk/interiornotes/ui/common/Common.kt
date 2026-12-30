@@ -44,28 +44,23 @@ import com.vk.interiornotes.sketch.ViewTransform
 import com.vk.interiornotes.util.PhotoStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.view.ViewGroup
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 
 /**
- * A dialog that fills the whole screen. Rotation doesn't rebuild the activity, so the dialog
- * window has to be stretched to the new screen size by hand or it keeps the old width.
+ * A dialog that fills the whole screen. Rotation doesn't rebuild the activity, and a dialog
+ * window keeps the size it was created with, so the window is rebuilt whenever the screen size
+ * changes. Keep form state outside [content]: anything remembered inside is reset on rotation.
  */
 @Composable
 fun FullScreenDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val view = LocalView.current
-        val config = LocalConfiguration.current
-        LaunchedEffect(config.screenWidthDp, config.screenHeightDp, config.orientation) {
-            (view.parent as? DialogWindowProvider)?.window
-                ?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    val config = LocalConfiguration.current
+    key(config.screenWidthDp, config.screenHeightDp, config.orientation) {
+        Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            content()
         }
-        content()
     }
 }
 

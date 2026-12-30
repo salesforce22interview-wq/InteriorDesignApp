@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -357,11 +359,16 @@ fun FloorPlanReview(
                     color = if (drawing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
-                Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     FilterChip(selected = drawing, onClick = { drawing = !drawing; redraw = null }, label = { Text(if (drawing) "Drawing rooms – tap to stop" else "Draw rooms") })
                     FilterChip(selected = snap, onClick = { snap = !snap }, label = { Text("Snap to walls") })
                     if (onRotate != null) {
-                        OutlinedButton(onClick = { onRotate(edits.map { it.toRoom() }) }) { Text("Rotate 90°") }
+                        OutlinedButton(onClick = { onRotate(edits.map { it.toRoom() }) }) { Text("Rotate 90°", maxLines = 1, softWrap = false) }
                     }
                 }
                 Box(

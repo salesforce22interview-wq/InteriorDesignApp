@@ -77,12 +77,14 @@ import kotlin.math.roundToInt
 private val SIDES = listOf("top", "right", "bottom", "left")
 private fun letter(side: String) = when (side) { "top" -> "A"; "right" -> "B"; "bottom" -> "C"; else -> "D" }
 
-internal class EditOpening(type: String, side: String, offsetMm: Float, widthMm: Float) {
+internal class EditOpening(type: String, side: String, offsetMm: Float, widthMm: Float, heightMm: Float = 0f, sillMm: Float = -1f) {
     var type by mutableStateOf(type)
     var side by mutableStateOf(side)
     var offset by mutableFloatStateOf(offsetMm)
     var width by mutableFloatStateOf(widthMm)
     val isDoor get() = type.contains("door", true)
+    var height by mutableFloatStateOf(if (heightMm > 0f) heightMm else if (type.contains("door", true)) 2100f else 1200f)
+    var sill by mutableFloatStateOf(if (sillMm >= 0f) sillMm else if (type.contains("door", true)) 0f else 900f)
 }
 
 internal class EditRoom(val original: FloorPlan.Room) {
@@ -90,6 +92,7 @@ internal class EditRoom(val original: FloorPlan.Room) {
     var name by mutableStateOf(original.name)
     var length by mutableFloatStateOf(original.widthMm)
     var width by mutableFloatStateOf(original.depthMm)
+    var height by mutableFloatStateOf(if (original.heightMm > 0f) original.heightMm else 2800f)
     var open by mutableStateOf(original.openSides.toSet())
     var box by mutableStateOf(original.box)
     /** Size guessed from the drawing, not printed on the plan or typed in. */
@@ -112,15 +115,15 @@ internal class EditRoom(val original: FloorPlan.Room) {
     }
 
     fun toRoom() = original.copy(
-        name = name.trim(), widthMm = length, depthMm = width, openSides = open.toList(), box = box, estimated = estimated,
+        name = name.trim(), widthMm = length, depthMm = width, heightMm = height, openSides = open.toList(), box = box, estimated = estimated,
         openings = openings.filter { it.side !in open }.map {
-            FloorPlan.PlanOpening(type = it.type, side = it.side, offsetMm = it.offset, widthMm = it.width)
+            FloorPlan.PlanOpening(type = it.type, side = it.side, offsetMm = it.offset, widthMm = it.width, heightMm = it.height, sillMm = it.sill)
         },
     )
 }
 
 private fun edit(openings: List<FloorPlan.PlanOpening>) = openings.filter { it.side in SIDES }.map {
-    EditOpening(if (it.type.contains("door", true)) it.type.lowercase() else "window", it.side, it.offsetMm, it.widthMm)
+    EditOpening(if (it.type.contains("door", true)) it.type.lowercase() else "window", it.side, it.offsetMm, it.widthMm, it.heightMm, it.sillMm)
 }
 
 private val ROOM_NAMES = listOf("Bedroom", "Master Bedroom", "Living", "Dining", "Kitchen", "Toilet", "Balcony", "Utility", "Pooja", "Foyer", "Study")
@@ -590,6 +593,9 @@ fun FloorPlanReview(
                         NumField(r.width, feet, "Width ↕ ($unit)", r to "W", Modifier.weight(1f)) {
                             if (it > 0f) { r.resize(r.length, it); r.estimated = false; rescaleEstimated() }
                         }
+                        NumField(r.height, feet, "Height ($unit)", r to "H", Modifier.weight(1f)) {
+                            if (it > 0f) r.height = it
+                        }
                     }
                     if (r.estimated) {
                         Text("Size estimated from the drawing. Type the size printed on the plan; the other estimated rooms then follow its scale.",
@@ -636,6 +642,12 @@ fun FloorPlanReview(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NumField(o.offset, feet, "From corner ($unit)", listOf(o, "o", moveCount), Modifier.weight(1f)) { o.offset = it; selOpening = o }
                                 NumField(o.width, feet, "Width ($unit)", listOf(o, "w", moveCount), Modifier.weight(1f)) { o.width = it; selOpening = o }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NumField(o.height, feet, "Height ($unit)", listOf(o, "h", moveCount), Modifier.weight(1f)) { if (it > 0f) o.height = it; selOpening = o }
+                                if (!o.isDoor) {
+                                    NumField(o.sill, feet, "Sill ($unit)", listOf(o, "s", moveCount), Modifier.weight(1f)) { if (it >= 0f) o.sill = it; selOpening = o }
+                                }
                             }
                         }
                     }

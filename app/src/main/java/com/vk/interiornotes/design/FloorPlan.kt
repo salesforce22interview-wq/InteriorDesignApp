@@ -38,6 +38,8 @@ object FloorPlan {
         val side: String = "",
         val offsetMm: Float = 0f,
         val widthMm: Float = 0f,
+        val heightMm: Float = 0f,
+        val sillMm: Float = -1f,
         @SerialName("box_2d") val box: List<Float> = emptyList(),
         /** Door hinge and latch points `[y, x]` (0-1000): the gap runs between them along the door's wall. */
         @SerialName("hinge_2d") val hinge: List<Float> = emptyList(),
@@ -49,6 +51,7 @@ object FloorPlan {
         val name: String = "",
         val widthMm: Float = 0f,
         val depthMm: Float = 0f,
+        val heightMm: Float = 0f,
         val printed: String = "",
         val estimated: Boolean = false,
         @SerialName("box_2d") val box: List<Float> = emptyList(),
@@ -615,7 +618,9 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
         val wl = if (wall.alongX) r.widthMm else r.depthMm
         if (wl <= 0f) return@mapNotNull null
         val w = (if (o.widthMm > 0f) o.widthMm else kind.width).coerceIn(450f, wl)
-        Opening(kind = kind, wall = wall, offset = o.offsetMm.coerceIn(0f, wl - w), width = w, height = kind.height, sill = kind.sill)
+        val h = (if (o.heightMm > 0f) o.heightMm else kind.height).coerceIn(300f, 3600f)
+        val sill = (if (o.sillMm >= 0f) o.sillMm else kind.sill).coerceIn(0f, 2400f)
+        Opening(kind = kind, wall = wall, offset = o.offsetMm.coerceIn(0f, wl - w), width = w, height = h, sill = sill)
     }
 
     /**
@@ -636,8 +641,9 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
             if (match != null) updated++
             val area = repo.getArea(id) ?: continue
             val current = RoomDesign.fromJson(area.design)
-            val sized = if (current == null) RoomDesign(width = r.widthMm, depth = r.depthMm)
-            else DesignPlanner.apply(current, listOf(DesignCommand(action = "room", roomWidthMm = r.widthMm, roomDepthMm = r.depthMm)), false).design
+            val roomH = r.heightMm.takeIf { it > 0f }
+            val sized = if (current == null) RoomDesign(width = r.widthMm, depth = r.depthMm, height = roomH ?: 2800f)
+            else DesignPlanner.apply(current, listOf(DesignCommand(action = "room", roomWidthMm = r.widthMm, roomDepthMm = r.depthMm, roomHeightMm = roomH)), false).design
             val open = openWalls(r)
             val planOpenings = openings(r).filter { it.wall !in open }
             val design = DesignPlanner.clampToRoom(sized.copy(openings = planOpenings, openWalls = open))

@@ -49,7 +49,9 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         private set
     val log = mutableStateListOf<LogEntry>()
     private val undoStack = ArrayDeque<RoomDesign>()
+    private val redoStack = ArrayDeque<RoomDesign>()
     var canUndo by mutableStateOf(false)
+    var canRedo by mutableStateOf(false)
         private set
 
     val feet: Boolean = container.prefs.lastUnit in setOf(LengthUnit.FT, LengthUnit.FT_IN, LengthUnit.IN)
@@ -93,13 +95,24 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
 
     private fun pushUndo() {
         design?.let { undoStack.addLast(it); if (undoStack.size > 50) undoStack.removeFirst() }
+        redoStack.clear(); canRedo = false
         canUndo = undoStack.isNotEmpty()
     }
 
     fun undo() {
         val prev = undoStack.removeLastOrNull() ?: return
-        canUndo = undoStack.isNotEmpty()
+        design?.let { redoStack.addLast(it) }
+        canUndo = undoStack.isNotEmpty(); canRedo = redoStack.isNotEmpty()
         design = prev
+        if (selected == null && selectedOpening == null) selectedId = null
+        save()
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        design?.let { undoStack.addLast(it) }
+        canUndo = undoStack.isNotEmpty(); canRedo = redoStack.isNotEmpty()
+        design = next
         if (selected == null && selectedOpening == null) selectedId = null
         save()
     }
@@ -357,6 +370,7 @@ class DesignViewModel(private val areaId: Long, private val container: AppContai
         dragStart = null
         if (start != design) {
             undoStack.addLast(start); canUndo = true
+            redoStack.clear(); canRedo = false
             save()
         }
     }

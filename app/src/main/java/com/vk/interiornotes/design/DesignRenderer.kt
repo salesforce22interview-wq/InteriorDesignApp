@@ -180,9 +180,25 @@ class DesignRenderer(private val density: Float) {
         )
     }
 
-    /** The unit under a tap in the 3D view (nearest projected centre), or null. */
+    /** The unit under a tap in the 3D view: checks projected bounding boxes (front-most first), falling back to nearest centre. */
     fun hit3D(d: RoomDesign, bounds: RectF, yawDeg: Float, pitchDeg: Float, px: Float, py: Float): DesignItem? {
         val v = View3D(d, yawDeg, pitchDeg, bounds, dp(24f))
+        val pad = dp(8f)
+        val boxed = d.items.mapNotNull { item ->
+            val b = d.box(item)
+            var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
+            var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+            for (x in floatArrayOf(b.x, b.x2)) for (y in floatArrayOf(b.y, b.y2)) for (z in floatArrayOf(b.z, b.z2)) {
+                val p = v.pt(x, y, z)
+                minX = min(minX, p.x); maxX = max(maxX, p.x)
+                minY = min(minY, p.y); maxY = max(maxY, p.y)
+            }
+            if (px in (minX - pad)..(maxX + pad) && py in (minY - pad)..(maxY + pad)) {
+                val depth = v.depth(b.x + b.w / 2, b.y + b.d / 2, b.z + b.h / 2)
+                item to depth
+            } else null
+        }
+        if (boxed.isNotEmpty()) return boxed.maxByOrNull { it.second }?.first
         val reach = dp(44f)
         return d.items.map { item ->
             val b = d.box(item)

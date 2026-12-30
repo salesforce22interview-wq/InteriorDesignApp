@@ -51,7 +51,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
@@ -188,7 +188,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                 actions = {
                     IconButton(onClick = vm::undo, enabled = vm.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                     IconButton(onClick = { roomDialog = true }) { Icon(Icons.Default.Straighten, "Room size") }
-                    IconButton(onClick = { resetDialog = true }) { Icon(Icons.Default.Refresh, "Reset to wall sketches") }
+                    IconButton(onClick = { resetDialog = true }) { Icon(Icons.Default.RestartAlt, "Reset to wall sketches") }
                     if (vm.exporting) CircularProgressIndicator(Modifier.size(24.dp).padding(end = 4.dp))
                     else IconButton(onClick = vm::share, enabled = vm.design?.items?.isNotEmpty() == true) { Icon(Icons.Default.Share, "Share") }
                 },
@@ -524,19 +524,22 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                 }
             }
             vm.selected?.let { sel ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
                     Text(
                         com.vk.interiornotes.design.DesignPlanner.describe(sel, vm.feet).replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
-                    IconButton(onClick = { pickItemPhoto.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, "Set or replace photo") }
-                    if (sel.imagePath != null) {
-                        IconButton(onClick = { vm.setSelectedImage(null) }) { Icon(Icons.Default.HideImage, "Remove photo") }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)); Text(" Edit") }
+                        IconButton(onClick = { pickItemPhoto.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, "Set or replace photo") }
+                        if (sel.imagePath != null) {
+                            IconButton(onClick = { vm.setSelectedImage(null) }) { Icon(Icons.Default.HideImage, "Remove photo") }
+                        }
+                        IconButton(onClick = vm::rotateSelected) { Icon(Icons.Default.RotateRight, "Turn 90° to next wall") }
+                        IconButton(onClick = vm::copySelected) { Icon(Icons.Default.ContentCopy, "Copy") }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                     }
-                    IconButton(onClick = vm::rotateSelected) { Icon(Icons.Default.RotateRight, "Turn 90° to next wall") }
-                    IconButton(onClick = vm::copySelected) { Icon(Icons.Default.ContentCopy, "Copy") }
-                    IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                 }
             }
 

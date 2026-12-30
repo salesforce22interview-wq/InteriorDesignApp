@@ -1,5 +1,7 @@
 package com.vk.interiornotes.ui.project
 
+import com.vk.interiornotes.FeatureFlags
+
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -217,75 +219,107 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                     val est = estimate
 
                     // Step 1 – plan & measure
-                    StepLabel("1", "Plan")
-                    val done = SITE_CHECKLIST.count { it in p.checkedItems }
-                    ToolCard(Icons.Default.Dashboard, "Floor plan", "Rooms from plan (AI)") { importPlan = true }
-                    ToolCard(Icons.Default.Checklist, "Site checklist", "$done / ${SITE_CHECKLIST.size} checked") { showChecklist = true }
+                    if (FeatureFlags.FLOOR_PLAN || FeatureFlags.SITE_CHECKLIST) {
+                        StepLabel("1", "Plan")
+                        if (FeatureFlags.FLOOR_PLAN) {
+                            ToolCard(Icons.Default.Dashboard, "Floor plan", "Rooms from plan (AI)") { importPlan = true }
+                        }
+                        if (FeatureFlags.SITE_CHECKLIST) {
+                            val done = SITE_CHECKLIST.count { it in p.checkedItems }
+                            ToolCard(Icons.Default.Checklist, "Site checklist", "$done / ${SITE_CHECKLIST.size} checked") { showChecklist = true }
+                        }
+                    }
 
                     // Step 2 – price, quote & approve
-                    StepLabel("2", "Quote")
-                    ToolCard(
-                        Icons.Default.Calculate, "Estimate",
-                        when {
-                            est == null -> "…"
-                            est.isEmpty -> "Set rates"
-                            else -> est.money(est.total)
-                        },
-                    ) { showEstimate = true }
-                    val extraCount = QuoteSetup.parse(p.quoteSetup).extras.size
-                    ToolCard(
-                        Icons.Default.Add, "Add items",
-                        if (extraCount == 0) "Hardware, ceiling…" else "$extraCount item${if (extraCount == 1) "" else "s"} added",
-                    ) { showQuoteItems = true }
-                    ToolCard(Icons.Default.PictureAsPdf, "Quotation", "Room-wise table + 3D") { showQuotation = true }
-                    val versions = ProjectMoney.quotes(p.quoteVersions)
-                    ToolCard(
-                        Icons.Default.History, "Quote history",
-                        if (versions.isEmpty()) "No versions yet" else "${versions.size} version${if (versions.size == 1) "" else "s"}",
-                    ) { showQuotes = true }
-                    ToolCard(
-                        Icons.Default.Draw, "Client sign-off",
-                        if (p.isSigned) "Signed ✓" else "Not signed",
-                        highlight = p.isSigned,
-                    ) { showSignature = true }
-                    val paid = ProjectMoney.payments(p.payments).sumOf { it.amount }
-                    val bill = billTotal(p, est)
-                    ToolCard(
-                        Icons.Default.Payments, "Payments",
-                        when {
-                            est == null -> "…"
-                            paid == 0.0 -> "None received"
-                            else -> "Bal ${est.money(bill - paid)}"
-                        },
-                        highlight = paid > 0 && bill - paid <= 0.5,
-                    ) { showPayments = true }
+                    if (FeatureFlags.ESTIMATE || FeatureFlags.ADD_QUOTE_ITEMS || FeatureFlags.QUOTATION_PDF ||
+                        FeatureFlags.QUOTE_HISTORY || FeatureFlags.CLIENT_SIGN_OFF || FeatureFlags.PAYMENTS
+                    ) {
+                        StepLabel("2", "Quote")
+                        if (FeatureFlags.ESTIMATE) {
+                            ToolCard(
+                                Icons.Default.Calculate, "Estimate",
+                                when {
+                                    est == null -> "…"
+                                    est.isEmpty -> "Set rates"
+                                    else -> est.money(est.total)
+                                },
+                            ) { showEstimate = true }
+                        }
+                        if (FeatureFlags.ADD_QUOTE_ITEMS) {
+                            val extraCount = QuoteSetup.parse(p.quoteSetup).extras.size
+                            ToolCard(
+                                Icons.Default.Add, "Add items",
+                                if (extraCount == 0) "Hardware, ceiling…" else "$extraCount item${if (extraCount == 1) "" else "s"} added",
+                            ) { showQuoteItems = true }
+                        }
+                        if (FeatureFlags.QUOTATION_PDF) {
+                            ToolCard(Icons.Default.PictureAsPdf, "Quotation", "Room-wise table + 3D") { showQuotation = true }
+                        }
+                        if (FeatureFlags.QUOTE_HISTORY) {
+                            val versions = ProjectMoney.quotes(p.quoteVersions)
+                            ToolCard(
+                                Icons.Default.History, "Quote history",
+                                if (versions.isEmpty()) "No versions yet" else "${versions.size} version${if (versions.size == 1) "" else "s"}",
+                            ) { showQuotes = true }
+                        }
+                        if (FeatureFlags.CLIENT_SIGN_OFF) {
+                            ToolCard(
+                                Icons.Default.Draw, "Client sign-off",
+                                if (p.isSigned) "Signed ✓" else "Not signed",
+                                highlight = p.isSigned,
+                            ) { showSignature = true }
+                        }
+                        if (FeatureFlags.PAYMENTS) {
+                            val paid = ProjectMoney.payments(p.payments).sumOf { it.amount }
+                            val bill = billTotal(p, est)
+                            ToolCard(
+                                Icons.Default.Payments, "Payments",
+                                when {
+                                    est == null -> "…"
+                                    paid == 0.0 -> "None received"
+                                    else -> "Bal ${est.money(bill - paid)}"
+                                },
+                                highlight = paid > 0 && bill - paid <= 0.5,
+                            ) { showPayments = true }
+                        }
+                    }
 
                     // Step 3 – execute & hand over
-                    StepLabel("3", "Execute")
-                    ToolCard(Icons.Default.Checklist, "Execution stage", p.executionStage.label) { showStage = true }
-                    val tasks = ProjectExecution.tasks(p.tasks)
-                    val pendingTasks = tasks.count { !it.done }
-                    ToolCard(
-                        Icons.Default.EventNote, "Tasks & due",
-                        when {
-                            tasks.isEmpty() -> "Add reminders"
-                            pendingTasks == 0 -> "All done ✓"
-                            else -> "$pendingTasks pending"
-                        },
-                        highlight = tasks.isNotEmpty() && pendingTasks == 0,
-                    ) { showTasks = true }
-                    ToolCard(Icons.Default.ContentCut, "Cut list", "Ply, laminate, hardware") { showCutList = true }
-                    val snags = ProjectExecution.snags(p.snags)
-                    val openSnags = snags.count { !it.done }
-                    ToolCard(
-                        Icons.Default.Build, "Snag list",
-                        when {
-                            snags.isEmpty() -> "None logged"
-                            openSnags == 0 -> "All fixed ✓"
-                            else -> "$openSnags open"
-                        },
-                        highlight = snags.isNotEmpty() && openSnags == 0,
-                    ) { showSnags = true }
+                    if (FeatureFlags.EXECUTION_STAGE || FeatureFlags.TASKS || FeatureFlags.CUT_LIST || FeatureFlags.SNAG_LIST) {
+                        StepLabel("3", "Execute")
+                        if (FeatureFlags.EXECUTION_STAGE) {
+                            ToolCard(Icons.Default.Checklist, "Execution stage", p.executionStage.label) { showStage = true }
+                        }
+                        if (FeatureFlags.TASKS) {
+                            val tasks = ProjectExecution.tasks(p.tasks)
+                            val pendingTasks = tasks.count { !it.done }
+                            ToolCard(
+                                Icons.Default.EventNote, "Tasks & due",
+                                when {
+                                    tasks.isEmpty() -> "Add reminders"
+                                    pendingTasks == 0 -> "All done ✓"
+                                    else -> "$pendingTasks pending"
+                                },
+                                highlight = tasks.isNotEmpty() && pendingTasks == 0,
+                            ) { showTasks = true }
+                        }
+                        if (FeatureFlags.CUT_LIST) {
+                            ToolCard(Icons.Default.ContentCut, "Cut list", "Ply, laminate, hardware") { showCutList = true }
+                        }
+                        if (FeatureFlags.SNAG_LIST) {
+                            val snags = ProjectExecution.snags(p.snags)
+                            val openSnags = snags.count { !it.done }
+                            ToolCard(
+                                Icons.Default.Build, "Snag list",
+                                when {
+                                    snags.isEmpty() -> "None logged"
+                                    openSnags == 0 -> "All fixed ✓"
+                                    else -> "$openSnags open"
+                                },
+                                highlight = snags.isNotEmpty() && openSnags == 0,
+                            ) { showSnags = true }
+                        }
+                    }
                 }
             }
             val list = areas

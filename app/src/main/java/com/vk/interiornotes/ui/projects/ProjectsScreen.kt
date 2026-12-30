@@ -1,5 +1,7 @@
 package com.vk.interiornotes.ui.projects
 
+import com.vk.interiornotes.FeatureFlags
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.Toast
@@ -185,13 +187,17 @@ fun ProjectsScreen(onOpen: (Long) -> Unit, onBranding: () -> Unit) {
                         val app = context.applicationContext
                         AppUpdater.start(context) { msg -> Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
                     }) { Icon(Icons.Default.CloudDownload, "Update app") }
-                    if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
-                    else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
-                    IconButton(onClick = { showBin = true }) {
-                        Icon(
-                            if (deletedProjects.isNotEmpty()) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
-                            "Recycle Bin (${deletedProjects.size})",
-                        )
+                    if (FeatureFlags.BACKUP_RESTORE) {
+                        if (backupBusy) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
+                        else IconButton(onClick = { showBackup = true }) { Icon(Icons.Default.CloudSync, "Backup & restore") }
+                    }
+                    if (FeatureFlags.RECYCLE_BIN) {
+                        IconButton(onClick = { showBin = true }) {
+                            Icon(
+                                if (deletedProjects.isNotEmpty()) Icons.Default.RestoreFromTrash else Icons.Default.DeleteOutline,
+                                "Recycle Bin (${deletedProjects.size})",
+                            )
+                        }
                     }
                     IconButton(onClick = onBranding) {
                         val bmp = logoBmp

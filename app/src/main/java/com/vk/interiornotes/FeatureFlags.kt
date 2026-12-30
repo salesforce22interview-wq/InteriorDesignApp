@@ -13,15 +13,15 @@ object FeatureFlags {
     const val ESTIMATE = true
     const val ADD_QUOTE_ITEMS = true
     const val QUOTATION_PDF = true
-    const val QUOTE_HISTORY = true
-    const val CLIENT_SIGN_OFF = true
-    const val PAYMENTS = true
+    const val QUOTE_HISTORY = false
+    const val CLIENT_SIGN_OFF = false
+    const val PAYMENTS = false
 
     // Step 3 – Execute
-    const val EXECUTION_STAGE = true
-    const val TASKS = true
+    const val EXECUTION_STAGE = false
+    const val TASKS = false
     const val CUT_LIST = true
-    const val SNAG_LIST = true
+    const val SNAG_LIST = false
 
     // App-wide
     const val RECYCLE_BIN = true

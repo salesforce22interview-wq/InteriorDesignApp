@@ -317,6 +317,8 @@ fun FloorPlanReview(
             m, imageW.toFloat(), imageH.toFloat(), ip.x, ip.y, texts, mmPerPx(),
             redraw?.name ?: "Room ${edits.size + 1}",
         ) ?: return false
+        val b = room.box
+        if (b.size >= 4 && kotlin.math.abs(b[2] - b[0]) * kotlin.math.abs(b[3] - b[1]) > 550_000f) return false
         commitRoom(room)
         return true
     }
@@ -335,6 +337,32 @@ fun FloorPlanReview(
             .minByOrNull { (_, r) -> box(r)!!.let { (it[2] - it[0]) * (it[3] - it[1]) } }
         selRoom = hit?.index ?: -1
         selOpening = null
+    }
+
+    /** Corner index (0=TL, 1=TR, 2=BR, 3=BL) of the selected room near [ip], or null. */
+    fun cornerAt(ip: Offset, tol: Float): Int? {
+        val r = edits.getOrNull(selRoom) ?: return null
+        val b = box(r) ?: return null
+        val pts = listOf(Offset(b[0], b[1]), Offset(b[2], b[1]), Offset(b[2], b[3]), Offset(b[0], b[3]))
+        return pts.withIndex().minByOrNull { (_, p) -> hypot(ip.x - p.x, ip.y - p.y) }
+            ?.takeIf { (_, p) -> hypot(ip.x - p.x, ip.y - p.y) <= tol * 1.6f }?.index
+    }
+
+    fun dragCorner(r: EditRoom, corner: Int, ip: Offset) {
+        val b = r.box.takeIf { it.size >= 4 } ?: return
+        var y1 = min(b[0], b[2]); var x1 = min(b[1], b[3])
+        var y2 = max(b[0], b[2]); var x2 = max(b[1], b[3])
+        val nx = (ip.x / imageW * 1000f).coerceIn(0f, 1000f)
+        val ny = (ip.y / imageH * 1000f).coerceIn(0f, 1000f)
+        val minSpan = 20f
+        when (corner) {
+            0 -> { x1 = min(nx, x2 - minSpan); y1 = min(ny, y2 - minSpan) }
+            1 -> { x2 = max(nx, x1 + minSpan); y1 = min(ny, y2 - minSpan) }
+            2 -> { x2 = max(nx, x1 + minSpan); y2 = max(ny, y1 + minSpan) }
+            3 -> { x1 = min(nx, x2 - minSpan); y2 = max(ny, y1 + minSpan) }
+        }
+        r.box = listOf(y1, x1, y2, x2)
+        moveCount++
     }
 
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -378,6 +406,21 @@ fun FloorPlanReview(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val start = toImage(down.position)
+                                val corner = start?.let { (ip, tol) -> cornerAt(ip, tol) }
+                                if (corner != null) {
+                                    val r = edits.getOrNull(selRoom)
+                                    if (r != null) {
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val pressed = ev.changes.filter { it.pressed }
+                                            if (pressed.isEmpty()) break
+                                            if (pressed.size == 1) toImage(pressed.first().position)?.let { dragCorner(r, corner, it.first) }
+                                            ev.changes.forEach { it.consume() }
+                                        }
+                                        if (r.estimated) rescaleEstimated()
+                                        return@awaitEachGesture
+                                    }
+                                }
                                 if (drawing) {
                                     var pinch = false
                                     while (true) {
@@ -496,6 +539,13 @@ fun FloorPlanReview(
                             }
                             text.color = if (selected) android.graphics.Color.parseColor("#D6336C") else android.graphics.Color.parseColor("#5F3DC4")
                             drawContext.canvas.nativeCanvas.drawText(r.name, tl.x + 3.dp.toPx() * px, tl.y + 13.dp.toPx() * px, text)
+                            if (selected) {
+                                val rad = 7.dp.toPx() * px
+                                for (pt in listOf(tl, Offset(br.x, tl.y), br, Offset(tl.x, br.y))) {
+                                    drawCircle(Color.White, rad, pt)
+                                    drawCircle(Color(0xFFD6336C), rad, pt, style = Stroke(2.2.dp.toPx() * px))
+                                }
+                            }
                         }
                         draft?.let { (a, e) ->
                             val tl = at(min(a.x, e.x), min(a.y, e.y))

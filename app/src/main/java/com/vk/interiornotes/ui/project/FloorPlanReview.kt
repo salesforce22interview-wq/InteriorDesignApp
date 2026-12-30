@@ -75,8 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.vk.interiornotes.ui.common.FullScreenDialog
 import com.vk.interiornotes.design.FloorPlan
 import com.vk.interiornotes.design.OfflineFloorPlan
 import com.vk.interiornotes.design.PlanOcr
@@ -426,7 +425,7 @@ fun FloorPlanReview(
         moveCount++
     }
 
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onDismissRequest = onCancel) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -11,18 +11,30 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BorderOuter
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoorFront
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MeetingRoom
+import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,6 +70,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -143,12 +157,56 @@ private fun NumField(mm: Float, feet: Boolean, label: String, key: Any, modifier
     )
 }
 
+/** A titled card grouping one part of the room details. */
+@Composable
+private fun ReviewSection(icon: ImageVector, title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    if (subtitle != null) {
+                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            content()
+        }
+    }
+}
+
+/** A short tinted hint: amber for a warning, neutral otherwise. */
+@Composable
+private fun InfoStrip(text: String, warn: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (warn) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (warn) Icons.Filled.Warning else Icons.Filled.Info, null, Modifier.size(18.dp),
+                tint = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp),
+                color = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
 /**
  * The plan with the rooms marked on it. The user drags a box around each room (it snaps to the walls, and the
  * room's doors, windows, open sides, name and printed size are read inside it), then fixes anything on the plan or
  * in the fields: drag doors / windows, edit sizes. Nothing is created until "Create".
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FloorPlanReview(
     imagePath: String, imageW: Int, imageH: Int, rooms: List<FloorPlan.Room>, feet: Boolean,
@@ -567,7 +625,11 @@ fun FloorPlanReview(
                             label = { Text((if (r.include) "" else "✕ ") + r.name.ifBlank { "Room" }) })
                     }
                 }
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                        .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val r = edits.getOrNull(selRoom)
                     if (r == null) {
                         Text(
@@ -578,95 +640,124 @@ fun FloorPlanReview(
                         )
                         return@Column
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(r.include, { r.include = it })
-                        OutlinedTextField(r.name, { r.name = it }, singleLine = true, label = { Text("Room") }, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { edits.remove(r); selRoom = -1; selOpening = null }) { Icon(Icons.Filled.Delete, "Remove room") }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (n in ROOM_NAMES) FilterChip(selected = r.name == n, onClick = { r.name = n }, label = { Text(n) })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumField(r.length, feet, "Length ↔ ($unit)", r to "L", Modifier.weight(1f)) {
-                            if (it > 0f) { r.resize(it, r.width); r.estimated = false; rescaleEstimated() }
-                        }
-                        NumField(r.width, feet, "Width ↕ ($unit)", r to "W", Modifier.weight(1f)) {
-                            if (it > 0f) { r.resize(r.length, it); r.estimated = false; rescaleEstimated() }
-                        }
-                        NumField(r.height, feet, "Height ($unit)", r to "H", Modifier.weight(1f)) {
-                            if (it > 0f) r.height = it
-                        }
-                    }
-                    if (r.estimated) {
-                        Text("Size estimated from the drawing. Type the size printed on the plan; the other estimated rooms then follow its scale.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    } else if (r.original.printed.isNotBlank()) {
-                        Text("Printed on the plan: ${r.original.printed}", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = { redraw = r; drawing = true; selOpening = null }, modifier = Modifier.padding(top = 4.dp)) {
-                        Text("Redraw this room's box")
-                    }
-                    Text("Walls (A top, B right, C bottom, D left on the plan)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (s in SIDES) {
-                            val open = s in r.open
-                            FilterChip(selected = !open, onClick = { r.open = if (open) r.open - s else r.open + s },
-                                label = { Text("${letter(s)} ${if (open) "open" else "wall"}") })
-                        }
-                    }
-                    Text("Doors and windows", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
-                    Text(
-                        if (selOpening != null) "Tip: drag the highlighted ${if (selOpening!!.isDoor) "door" else "window"} on the plan, or tap this room's wall where it really is; it moves there."
-                        else "Drag a door or window on the plan to move it (it can go round the corner onto another wall), or tap it and then tap where it really is.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                    )
-                    for (o in r.openings.toList()) {
-                        val hot = o === selOpening
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                                .background(if (hot) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, RoundedCornerShape(8.dp))
-                                .padding(4.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = o.isDoor, onClick = { o.type = "door"; selOpening = o }, label = { Text("Door") })
-                                FilterChip(selected = !o.isDoor, onClick = { o.type = "window"; selOpening = o }, label = { Text("Window") })
-                                OutlinedButton(onClick = {
-                                    o.side = SIDES[(SIDES.indexOf(o.side) + 1) % 4]
-                                    o.offset = o.offset.coerceIn(0f, max(0f, r.sideLength(o.side) - o.width))
-                                    selOpening = o
-                                    moveCount++
-                                }) { Text("Wall ${letter(o.side)}") }
-                                IconButton(onClick = { r.openings.remove(o); if (hot) selOpening = null }) { Icon(Icons.Filled.Delete, "Remove") }
+                    ReviewSection(Icons.Filled.MeetingRoom, "Room") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(r.name, { r.name = it }, singleLine = true, label = { Text("Room name") }, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { edits.remove(r); selRoom = -1; selOpening = null }) {
+                                Icon(Icons.Filled.Delete, "Remove room", tint = MaterialTheme.colorScheme.error)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumField(o.offset, feet, "From corner ($unit)", listOf(o, "o", moveCount), Modifier.weight(1f)) { o.offset = it; selOpening = o }
-                                NumField(o.width, feet, "Width ($unit)", listOf(o, "w", moveCount), Modifier.weight(1f)) { o.width = it; selOpening = o }
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (n in ROOM_NAMES) FilterChip(selected = r.name == n, onClick = { r.name = n }, label = { Text(n) })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(r.include, { r.include = it })
+                            Text("Create this room", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+
+                    ReviewSection(Icons.Filled.Straighten, "Size") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            NumField(r.length, feet, "Length ↔", r to "L", Modifier.weight(1f)) {
+                                if (it > 0f) { r.resize(it, r.width); r.estimated = false; rescaleEstimated() }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumField(o.height, feet, "Height ($unit)", listOf(o, "h", moveCount), Modifier.weight(1f)) { if (it > 0f) o.height = it; selOpening = o }
-                                if (!o.isDoor) {
-                                    NumField(o.sill, feet, "Sill ($unit)", listOf(o, "s", moveCount), Modifier.weight(1f)) { if (it >= 0f) o.sill = it; selOpening = o }
+                            NumField(r.width, feet, "Width ↕", r to "W", Modifier.weight(1f)) {
+                                if (it > 0f) { r.resize(r.length, it); r.estimated = false; rescaleEstimated() }
+                            }
+                            NumField(r.height, feet, "Height", r to "H", Modifier.weight(1f)) {
+                                if (it > 0f) r.height = it
+                            }
+                        }
+                        Text("All sizes in $unit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (r.estimated) {
+                            InfoStrip(
+                                "Estimated from the drawing. Type the size printed on the plan; other estimated rooms then follow its scale.",
+                                warn = true,
+                            )
+                        } else if (r.original.printed.isNotBlank()) {
+                            InfoStrip("Printed on the plan: ${r.original.printed}", warn = false)
+                        }
+                        TextButton(onClick = { redraw = r; drawing = true; selOpening = null }) {
+                            Icon(Icons.Filled.CropFree, null, Modifier.size(18.dp))
+                            Text("Redraw this room's box", Modifier.padding(start = 6.dp))
+                        }
+                    }
+
+                    ReviewSection(Icons.Filled.BorderOuter, "Walls", "A top · B right · C bottom · D left, as on the plan") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (s in SIDES) {
+                                val open = s in r.open
+                                FilterChip(selected = !open, onClick = { r.open = if (open) r.open - s else r.open + s },
+                                    label = { Text("${letter(s)} · ${if (open) "open" else "wall"}") })
+                            }
+                        }
+                    }
+
+                    ReviewSection(Icons.Filled.DoorFront, "Doors & windows") {
+                        Text(
+                            if (selOpening != null) "Drag the highlighted ${if (selOpening!!.isDoor) "door" else "window"} on the plan, or tap the wall where it really is."
+                            else "Drag a door or window on the plan to move it, even round a corner.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (r.openings.isEmpty()) {
+                            Text("None yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        for (o in r.openings.toList()) {
+                            val hot = o === selOpening
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (hot) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+                                tonalElevation = if (hot) 0.dp else 1.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(selected = o.isDoor, onClick = { o.type = "door"; selOpening = o }, label = { Text("Door") })
+                                        FilterChip(selected = !o.isDoor, onClick = { o.type = "window"; selOpening = o }, label = { Text("Window") })
+                                        TextButton(onClick = {
+                                            o.side = SIDES[(SIDES.indexOf(o.side) + 1) % 4]
+                                            o.offset = o.offset.coerceIn(0f, max(0f, r.sideLength(o.side) - o.width))
+                                            selOpening = o
+                                            moveCount++
+                                        }) { Text("Wall ${letter(o.side)} ›") }
+                                        Box(Modifier.weight(1f))
+                                        IconButton(onClick = { r.openings.remove(o); if (hot) selOpening = null }) {
+                                            Icon(Icons.Filled.Delete, "Remove", tint = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        NumField(o.offset, feet, "From corner", listOf(o, "o", moveCount), Modifier.weight(1f)) { o.offset = it; selOpening = o }
+                                        NumField(o.width, feet, "Width", listOf(o, "w", moveCount), Modifier.weight(1f)) { o.width = it; selOpening = o }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        NumField(o.height, feet, "Height", listOf(o, "h", moveCount), Modifier.weight(1f)) { if (it > 0f) o.height = it; selOpening = o }
+                                        if (!o.isDoor) {
+                                            NumField(o.sill, feet, "Sill", listOf(o, "s", moveCount), Modifier.weight(1f)) { if (it >= 0f) o.sill = it; selOpening = o }
+                                        } else Box(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = {
+                                val s = SIDES.firstOrNull { it !in r.open } ?: "top"
+                                val o = EditOpening("door", s, 0f, min(900f, r.sideLength(s)))
+                                r.openings.add(o); selOpening = o
+                            }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Door", Modifier.padding(start = 4.dp))
+                            }
+                            OutlinedButton(onClick = {
+                                val s = SIDES.firstOrNull { it !in r.open } ?: "top"
+                                val w = min(1200f, r.sideLength(s))
+                                val o = EditOpening("window", s, max(0f, (r.sideLength(s) - w) / 2), w)
+                                r.openings.add(o); selOpening = o
+                            }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Window", Modifier.padding(start = 4.dp))
+                            }
+                        }
+                        Text("Sizes in $unit. \"From corner\" is from the left end of walls A / C and the top end of walls B / D.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                        OutlinedButton(onClick = {
-                            val s = SIDES.firstOrNull { it !in r.open } ?: "top"
-                            val o = EditOpening("door", s, 0f, min(900f, r.sideLength(s)))
-                            r.openings.add(o); selOpening = o
-                        }) { Text("+ Door") }
-                        OutlinedButton(onClick = {
-                            val s = SIDES.firstOrNull { it !in r.open } ?: "top"
-                            val w = min(1200f, r.sideLength(s))
-                            val o = EditOpening("window", s, max(0f, (r.sideLength(s) - w) / 2), w)
-                            r.openings.add(o); selOpening = o
-                        }) { Text("+ Window") }
-                    }
-                    Text("\"From corner\" is measured from the left end of walls A / C and the top end of walls B / D, as seen on the plan.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 16.dp))
                 }
             }
         }

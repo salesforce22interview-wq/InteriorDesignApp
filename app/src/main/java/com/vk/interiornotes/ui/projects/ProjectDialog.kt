@@ -6,25 +6,41 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.HomeWork
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Straighten
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -58,7 +74,7 @@ import com.vk.interiornotes.util.MapPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (ProjectEntity) -> Unit) {
     val container = appContainer()
@@ -133,107 +149,150 @@ fun ProjectDialog(initial: ProjectEntity, onDismiss: () -> Unit, onSave: (Projec
     val emailErr = com.vk.interiornotes.util.Validators.email(email)
     val canSave = com.vk.interiornotes.util.Validators.requiredName(name, "Project name") == null &&
         ownerErr == null && phoneErr == null && emailErr == null
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) "New project" else "Edit project") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Project name *") },
-                    placeholder = { Text("Ram Sir's Flat – Sayuk") }, singleLine = true, keyboardOptions = words,
-                    isError = nameErr != null, supportingText = nameErr?.let { e -> { Text(e) } },
-                    modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(measuredBy, { measuredBy = it }, label = { Text("Measurements taken by") },
-                    placeholder = { Text("Your name") }, singleLine = true, keyboardOptions = words,
-                    leadingIcon = { Icon(Icons.Default.Straighten, null) }, modifier = Modifier.fillMaxWidth())
+    fun save() {
+        if (measuredBy.isNotBlank()) container.prefs.lastMeasuredBy = measuredBy.trim()
+        onSave(
+            initial.copy(
+                name = name.trim(), clientName = owner.trim(), phone = phone.trim(), email = email.trim(),
+                site = locationName.trim(), mapLat = point?.lat, mapLng = point?.lng, mapLink = link.trim(),
+                measuredBy = measuredBy.trim(), notes = notes.trim(), status = status.name,
+            )
+        )
+    }
 
-                Text("Flat owner", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
-                OutlinedTextField(owner, { owner = it }, label = { Text("Owner name") }, singleLine = true,
-                    isError = ownerErr != null, supportingText = ownerErr?.let { e -> { Text(e) } },
-                    keyboardOptions = words, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(phone, { phone = it }, label = { Text("Contact number") }, singleLine = true,
-                    isError = phoneErr != null, supportingText = phoneErr?.let { e -> { Text(e) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                EmailField(email, { email = it }, label = "Email (optional)", errorText = emailErr, modifier = Modifier.fillMaxWidth())
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    ProjectStatus.entries.forEach { st ->
-                        FilterChip(
-                            selected = status == st,
-                            onClick = { status = st },
-                            label = { Text(st.label, maxLines = 1) },
-                        )
-                    }
-                }
-
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Text("Location", style = MaterialTheme.typography.labelLarge)
-                OutlinedTextField(locationName, { locationName = it }, label = { Text("Location name") },
-                    placeholder = { Text("Sayuk, Gachibowli – Flat 502") }, singleLine = true, keyboardOptions = words,
-                    modifier = Modifier.fillMaxWidth())
-
-                MapLocationCard(
-                    point = point,
-                    link = link,
-                    busy = locating || resolving || container.resolvingSharedPlace,
-                    busyText = if (locating) "Getting GPS location…" else "Reading map link…",
-                    onOpen = { MapLinks.open(context, point, link, locationName.ifBlank { name }) },
-                    onClear = { point = null; link = "" },
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (initial.id == 0L) "New project" else "Edit project") },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Cancel") } },
+                    actions = { TextButton(enabled = canSave, onClick = ::save) { Text("Save") } },
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                        },
-                        enabled = !locating,
-                    ) {
-                        Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
-                        Text("I'm here", Modifier.padding(start = 6.dp), maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            Toast.makeText(context, "Find the flat, tap Share → Inteqo", Toast.LENGTH_LONG).show()
-                            MapLinks.openForPicking(context, locationName, point)
-                        },
-                    ) {
-                        Icon(Icons.Default.Map, null, Modifier.size(18.dp))
-                        Text("Google Maps", Modifier.padding(start = 6.dp), maxLines = 1)
-                    }
-                }
+            },
+        ) { padding ->
+            Column(
+                Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 Text(
-                    "\"I'm here\" saves your current GPS position. \"Google Maps\" opens Maps: pick the building, tap " +
-                        "Share and choose Inteqo. You can also paste a maps link below.",
-                    style = MaterialTheme.typography.bodySmall,
+                    "Client, site and location details appear on the requirements PDF and quotation.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(link, { link = it }, label = { Text("Google Maps link (optional)") },
-                    placeholder = { Text("https://maps.app.goo.gl/…") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
 
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes (budget, style, timeline…)") },
-                    minLines = 2, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = canSave, onClick = {
-                if (measuredBy.isNotBlank()) container.prefs.lastMeasuredBy = measuredBy.trim()
-                onSave(
-                    initial.copy(
-                        name = name.trim(), clientName = owner.trim(), phone = phone.trim(), email = email.trim(),
-                        site = locationName.trim(), mapLat = point?.lat, mapLng = point?.lng, mapLink = link.trim(),
-                        measuredBy = measuredBy.trim(), notes = notes.trim(), status = status.name,
+                FormSection(Icons.Default.HomeWork, "Project") {
+                    OutlinedTextField(name, { name = it }, label = { Text("Project name *") },
+                        placeholder = { Text("Ram Sir's Flat – Sayuk") }, singleLine = true, keyboardOptions = words,
+                        isError = nameErr != null, supportingText = nameErr?.let { e -> { Text(e) } },
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(measuredBy, { measuredBy = it }, label = { Text("Measurements taken by") },
+                        placeholder = { Text("Your name") }, singleLine = true, keyboardOptions = words,
+                        leadingIcon = { Icon(Icons.Default.Straighten, null) }, modifier = Modifier.fillMaxWidth())
+                    Text("Status", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ProjectStatus.entries.forEach { st ->
+                            FilterChip(
+                                selected = status == st,
+                                onClick = { status = st },
+                                label = { Text(st.label, maxLines = 1) },
+                            )
+                        }
+                    }
+                }
+
+                FormSection(Icons.Default.Person, "Flat owner") {
+                    OutlinedTextField(owner, { owner = it }, label = { Text("Owner name") }, singleLine = true,
+                        isError = ownerErr != null, supportingText = ownerErr?.let { e -> { Text(e) } },
+                        leadingIcon = { Icon(Icons.Default.Person, null) },
+                        keyboardOptions = words, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phone, { phone = it }, label = { Text("Contact number") }, singleLine = true,
+                        isError = phoneErr != null, supportingText = phoneErr?.let { e -> { Text(e) } },
+                        leadingIcon = { Icon(Icons.Default.Phone, null) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                    EmailField(email, { email = it }, label = "Email (optional)", errorText = emailErr, modifier = Modifier.fillMaxWidth())
+                }
+
+                FormSection(Icons.Default.Place, "Location") {
+                    OutlinedTextField(locationName, { locationName = it }, label = { Text("Location name") },
+                        placeholder = { Text("Sayuk, Gachibowli – Flat 502") }, singleLine = true, keyboardOptions = words,
+                        modifier = Modifier.fillMaxWidth())
+                    MapLocationCard(
+                        point = point,
+                        link = link,
+                        busy = locating || resolving || container.resolvingSharedPlace,
+                        busyText = if (locating) "Getting GPS location…" else "Reading map link…",
+                        onOpen = { MapLinks.open(context, point, link, locationName.ifBlank { name }) },
+                        onClear = { point = null; link = "" },
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            },
+                            enabled = !locating,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
+                            Text("I'm here", Modifier.padding(start = 6.dp), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                Toast.makeText(context, "Find the flat, tap Share → Inteqo", Toast.LENGTH_LONG).show()
+                                MapLinks.openForPicking(context, locationName, point)
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Map, null, Modifier.size(18.dp))
+                            Text("Google Maps", Modifier.padding(start = 6.dp), maxLines = 1)
+                        }
+                    }
+                    Text(
+                        "\"I'm here\" saves your current GPS position. \"Google Maps\" opens Maps: pick the building, tap " +
+                            "Share and choose Inteqo. You can also paste a maps link below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(link, { link = it }, label = { Text("Google Maps link (optional)") },
+                        placeholder = { Text("https://maps.app.goo.gl/…") }, singleLine = true,
+                        leadingIcon = { Icon(Icons.Default.Link, null) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                }
+
+                FormSection(Icons.Default.EditNote, "Notes") {
+                    OutlinedTextField(notes, { notes = it }, label = { Text("Budget, style, timeline…") },
+                        minLines = 3, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+/** A titled card that groups related form fields. */
+@Composable
+private fun FormSection(icon: ImageVector, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            }
+            content()
+        }
+    }
 }
 
 @Composable

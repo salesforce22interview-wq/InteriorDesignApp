@@ -37,7 +37,7 @@ enum class Tool(val title: String, val hint: String) {
     SELECT("Select", "Tap a line to add its size. Drag corners to adjust. One finger pans, two fingers zoom."),
     CORNERS("Corners", "Tap each corner of the wall. Tap the green first point to close the shape."),
     DRAW("Draw", "Draw the shape roughly with one finger; it is straightened automatically."),
-    RECT("Box", "Drag to draw a rectangle, e.g. a window or a door inside a wall."),
+    RECT("Shapes", "Pick a shape, then drag to draw it at the size you want. Drag its square corner handles to resize."),
     DIMENSION("Size line", "Drag between two points (e.g. window top to ceiling) to add an offset size."),
     MARKER("Markers", "Tap to place switchboard, AC, plumbing, beam or column markers."),
     TEXT("Text", "Tap where the note should go."),
@@ -68,6 +68,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     /** Off for walls photographed at an angle, where lines should follow the photo, not the screen axes. */
     var autoStraighten by mutableStateOf(true)
     var activeMarkerType by mutableStateOf(MarkerType.SWITCH)
+    var activeShape by mutableStateOf(com.vk.interiornotes.sketch.ShapeKind.BOX)
     val hasPhoto: Boolean get() = item?.photoPath != null
 
     // In-progress gestures (page coordinates)
@@ -440,7 +441,12 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         data class Vertex(val shapeId: String, val index: Int) : Drag
         data class DimEnd(val dimId: String, val endA: Boolean) : Drag
         data class Move(val id: String, val start: Pt, val original: Element) : Drag
+        /** Resizing a non-box shape by a corner of its bounding box; [anchor] is the opposite corner, which stays put. */
+        data class Scale(val shapeId: String, val anchor: Pt, val corner: Pt) : Drag
     }
+
+    /** Shapes other than plain boxes get bounding-box resize handles; many-cornered ones (circles) hide corner handles. */
+    private fun hasVertexHandles(s: ShapeEl) = Geometry.isAxisBox(s.points) || s.points.size <= 10
 
     /** Returns false when the touch is not used by the tool, so the canvas pans instead. */
     /** Keeps touches, corners and drag targets inside the sheet / photo so nothing ends up off-page. */
@@ -482,8 +488,16 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         val handleRadius = tol * 1.3f
         when (sel) {
             is ShapeEl -> {
+                if (sel.closed && !Geometry.isAxisBox(sel.points)) {
+                    val b = Geometry.bounds(sel.points)
+                    val corners = listOf(Pt(b[0], b[1]), Pt(b[2], b[1]), Pt(b[2], b[3]), Pt(b[0], b[3]))
+                    val ci = corners.indices.minBy { Geometry.dist(corners[it], p) }
+                    if (Geometry.dist(corners[ci], p) <= handleRadius) {
+                        startDrag(Drag.Scale(sel.id, anchor = corners[(ci + 2) % 4], corner = corners[ci])); return true
+                    }
+                }
                 val idx = sel.points.indices.minByOrNull { Geometry.dist(sel.points[it], p) }
-                if (idx != null && Geometry.dist(sel.points[idx], p) <= handleRadius) {
+                if (hasVertexHandles(sel) && idx != null && Geometry.dist(sel.points[idx], p) <= handleRadius) {
                     startDrag(Drag.Vertex(sel.id, idx)); return true
                 }
                 if (tool != Tool.DIMENSION) {
@@ -563,7 +577,11 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 dragA = null; dragB = null
                 if (tap || a == null || b == null) { handleTap(p, tol); return }
                 if (abs(a.x - b.x) > tol / 2 && abs(a.y - b.y) > tol / 2) {
-                    val pts = snapShapeToBorders(Geometry.rect(a, b), tol, anchor = a)
+                    val pts = if (activeShape == com.vk.interiornotes.sketch.ShapeKind.BOX) {
+                        snapShapeToBorders(Geometry.rect(a, b), tol, anchor = a)
+                    } else {
+                        activeShape.fit(a, b).map(::clampToPage)
+                    }
                     addShapeWithAutoGaps(ShapeEl(points = pts, closed = true))
                 }
             }
@@ -636,6 +654,21 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 val moved = moveVertex(s, d.index, target)
                 val inPage = moved.copy(points = moved.points.map(::clampToPage))
                 drawing = syncInnerShape(base, inPage, updateSizes = true)
+            }
+            is Drag.Scale -> {
+                val s = base.elements.firstOrNull { it.id == d.shapeId } as? ShapeEl ?: return
+                val target = clampToPage(p)
+                fun factor(t: Float, a: Float, c: Float): Float {
+                    val span = c - a
+                    if (abs(span) < 1e-3f) return 1f
+                    return ((t - a) / span).coerceAtLeast(tol / abs(span))
+                }
+                val fx = factor(target.x, d.anchor.x, d.corner.x)
+                val fy = factor(target.y, d.anchor.y, d.corner.y)
+                val scaled = s.copy(points = s.points.map { q ->
+                    clampToPage(Pt(d.anchor.x + (q.x - d.anchor.x) * fx, d.anchor.y + (q.y - d.anchor.y) * fy))
+                })
+                drawing = syncInnerShape(base, scaled, updateSizes = true)
             }
             is Drag.DimEnd -> {
                 val dim = base.elements.firstOrNull { it.id == d.dimId } as? DimensionEl ?: return
@@ -842,7 +875,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             Pt(shape.points.map { it.x }.average().toFloat(), shape.points.map { it.y }.average().toFloat())
         else null
         val host = center?.let { enclosingShape(it) }
-        if (scale == null || host == null || !shape.closed || shape.points.size != 4) {
+        if (scale == null || host == null || !shape.closed) {
             add(shape)
             return
         }
@@ -851,7 +884,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
         val hb = Geometry.bounds(host.points)
         val wMm = (sb[2] - sb[0]) * scale
         val hMm = (sb[3] - sb[1]) * scale
-        val autoSizes = buildMap {
+        // Width / height go on edges 0 / 1 of a plain box only; on other shapes those edges are slanted or partial.
+        val autoSizes = if (!Geometry.isAxisBox(shape.points)) emptyMap() else buildMap {
             if (wMm > 1) put(0, measurementFromMm(wMm, unit))
             if (hMm > 1) put(1, measurementFromMm(hMm, unit))
         }
@@ -883,13 +917,13 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
                 .filter { it.closed && it.points.size >= 3 && Geometry.pointInPolygon(c, it.points) }
                 .minByOrNull { abs(Geometry.signedArea(it.points)) }
         }
-        if (scale == null || host == null || !updated.closed || updated.points.size != 4) {
+        if (scale == null || host == null || !updated.closed) {
             return base.copy(elements = withoutGaps.map { if (it.id == updated.id) updated else it })
         }
         val unit = lastUnit
         val sb = Geometry.bounds(updated.points)
         val hb = Geometry.bounds(host.points)
-        val finalShape = if (updateSizes) {
+        val finalShape = if (updateSizes && Geometry.isAxisBox(updated.points)) {
             val wMm = (sb[2] - sb[0]) * scale
             val hMm = (sb[3] - sb[1]) * scale
             val newSizes = updated.edgeSizes.toMutableMap()

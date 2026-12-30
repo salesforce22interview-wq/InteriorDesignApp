@@ -87,6 +87,22 @@ class ShapeOutlineTest {
     }
 
     @Test
+    fun everyShapeTemplateFillsTheDraggedBoxAndReachesThreeD() {
+        for (k in com.vk.interiornotes.sketch.ShapeKind.entries) {
+            val pts = k.fit(Pt(10f, 20f), Pt(110f, 70f))
+            val b = com.vk.interiornotes.sketch.Geometry.bounds(pts)
+            assertEquals("${k.label} left", 10f, b[0], 0.01f)
+            assertEquals("${k.label} top", 20f, b[1], 0.01f)
+            assertEquals("${k.label} right", 110f, b[2], 0.01f)
+            assertEquals("${k.label} bottom", 70f, b[3], 0.01f)
+            val outline = SketchSync.outlineOf(ShapeEl(points = pts, closed = true))
+            if (k == com.vk.interiornotes.sketch.ShapeKind.BOX) assertNull(outline) else assertNotNull(k.label, outline)
+        }
+        assertTrue(com.vk.interiornotes.sketch.Geometry.isAxisBox(com.vk.interiornotes.sketch.ShapeKind.BOX.unit))
+        assertFalse(com.vk.interiornotes.sketch.Geometry.isAxisBox(com.vk.interiornotes.sketch.ShapeKind.DIAMOND.unit))
+    }
+
+    @Test
     fun colorInputAcceptsNamesAndHexCodesAndRejectsInvalid() {
         assertEquals("#EFE9E1", parseColorInput("cream"))
         assertEquals("#1B365D", parseColorInput("Navy Blue"))

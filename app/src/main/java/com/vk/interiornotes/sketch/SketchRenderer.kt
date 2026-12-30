@@ -244,8 +244,33 @@ class SketchRenderer(private val density: Float) {
                     overlays += { c -> drawPlusHint(c, t.sx((a.x + b.x) / 2), t.sy((a.y + b.y) / 2)) }
                 }
             }
-            for (p in s.points) overlays += { c -> drawHandle(c, t.sx(p.x), t.sy(p.y)) }
+            val box = Geometry.isAxisBox(s.points)
+            if (box || s.points.size <= 10) for (p in s.points) overlays += { c -> drawHandle(c, t.sx(p.x), t.sy(p.y)) }
+            if (s.closed && !box) {
+                // Resize frame: dashed bounding box with square corner handles.
+                val bb = Geometry.bounds(s.points)
+                overlays += { c ->
+                    stroke.color = selectedColor
+                    stroke.strokeWidth = dp(1.2f)
+                    stroke.pathEffect = DashPathEffect(floatArrayOf(dp(6f), dp(5f)), 0f)
+                    c.drawRect(t.sx(bb[0]), t.sy(bb[1]), t.sx(bb[2]), t.sy(bb[3]), stroke)
+                    stroke.pathEffect = null
+                    for ((x, y) in listOf(bb[0] to bb[1], bb[2] to bb[1], bb[2] to bb[3], bb[0] to bb[3])) {
+                        drawSquareHandle(c, t.sx(x), t.sy(y))
+                    }
+                }
+            }
         }
+    }
+
+    private fun drawSquareHandle(canvas: Canvas, x: Float, y: Float) {
+        val r = dp(7f)
+        fill.color = selectedColor
+        canvas.drawRect(x - r, y - r, x + r, y + r, fill)
+        stroke.color = Color.WHITE
+        stroke.strokeWidth = dp(2f)
+        stroke.pathEffect = null
+        canvas.drawRect(x - r, y - r, x + r, y + r, stroke)
     }
 
     /** Outward unit normal (screen space) for the edge a->b of [shape]. */

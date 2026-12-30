@@ -109,6 +109,7 @@ import com.vk.interiornotes.sketch.ShapeEl
 import com.vk.interiornotes.sketch.SketchRenderer
 import com.vk.interiornotes.sketch.TextEl
 import com.vk.interiornotes.sketch.ViewTransform
+import com.vk.interiornotes.sketch.mmPerUnit
 import com.vk.interiornotes.ui.common.TextInputDialog
 
 private val toolIcons: Map<Tool, ImageVector> = mapOf(
@@ -333,7 +334,7 @@ private fun SketchCanvas(vm: EditorViewModel) {
                     Tool.RECT -> {
                         val a = vm.dragA; val b = vm.dragB
                         if (a != null && b != null) {
-                            renderer.drawPreviewPolyline(nc, com.vk.interiornotes.sketch.Geometry.rect(a, b), true, transform, dashed = true)
+                            renderer.drawPreviewPolyline(nc, vm.activeShape.fit(a, b), true, transform, dashed = true)
                         }
                     }
                     Tool.DIMENSION -> {
@@ -375,7 +376,12 @@ private fun BottomPanel(vm: EditorViewModel) {
                         is ShapeEl -> {
                             val base = sel.label.ifBlank { if (sel.closed) "Shape" else "Line" }
                             val area = sel.areaSqFt()?.let { " • %.1f sq.ft".format(it) } ?: ""
-                            base + area
+                            // Non-box shapes carry no edge sizes, so show their overall size from the sketch scale.
+                            val overall = if (area.isEmpty() && sel.closed) vm.drawing.mmPerUnit()?.let { k ->
+                                val bb = com.vk.interiornotes.sketch.Geometry.bounds(sel.points)
+                                " • %.1f × %.1f ft".format((bb[2] - bb[0]) * k / 304.8, (bb[3] - bb[1]) * k / 304.8)
+                            } ?: "" else ""
+                            base + area + overall
                         }
                         is DimensionEl -> "Size line" + (sel.size?.let { ": ${it.display()}" } ?: "")
                         is TextEl -> "Text"
@@ -401,6 +407,21 @@ private fun BottomPanel(vm: EditorViewModel) {
                         label = { Text("Note") }, leadingIcon = { Icon(Icons.Default.Edit, null) })
                     IconButton(onClick = vm::deleteSelected) { Icon(Icons.Default.Delete, "Delete", tint = MaterialTheme.colorScheme.error) }
                     TextButton(onClick = vm::clearSelection) { Text("Done") }
+                }
+            }
+            if (vm.tool == Tool.RECT) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.vk.interiornotes.sketch.ShapeKind.entries.forEach { k ->
+                        FilterChip(
+                            selected = vm.activeShape == k,
+                            onClick = { vm.activeShape = k },
+                            label = { Text(k.label) },
+                        )
+                    }
                 }
             }
             if (vm.tool == Tool.MARKER) {

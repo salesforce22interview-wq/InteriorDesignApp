@@ -187,6 +187,18 @@ object Geometry {
         }
     }
 
+    /** True for a 4-cornered outline whose edges are all horizontal or vertical (a plain box). */
+    fun isAxisBox(points: List<Pt>): Boolean {
+        if (points.size != 4) return false
+        val b = bounds(points)
+        val tol = hypot(b[2] - b[0], b[3] - b[1]) * 0.02f
+        return points.indices.all { i ->
+            val p = points[i]
+            val q = points[(i + 1) % 4]
+            abs(p.x - q.x) <= tol || abs(p.y - q.y) <= tol
+        }
+    }
+
     fun rect(a: Pt, b: Pt): List<Pt> {
         val l = min(a.x, b.x); val r = max(a.x, b.x)
         val t = min(a.y, b.y); val btm = max(a.y, b.y)

@@ -149,6 +149,8 @@ data class Box3(val x: Float, val y: Float, val z: Float, val w: Float, val d: F
 enum class OpeningKind(val label: String, val width: Float, val height: Float, val sill: Float) {
     DOOR("Door", 900f, 2100f, 0f),
     WINDOW("Window", 1200f, 1200f, 900f),
+    /** An open arch or passage: a gap in the wall with no door or window in it. */
+    ARCH("Open arch", 1200f, 2100f, 0f),
 }
 
 /** A door or window in [wall]: [offset] along the wall (same convention as [DesignItem.offset]), [sill] above the floor. */
@@ -257,15 +259,23 @@ fun parseKind(s: String?): FurnitureKind? {
     }
 }
 
-/** Door / window from a sketch label, e.g. "Window", "French window", "Main door", "Ventilator". */
+/** Door / window / arch from a sketch label, e.g. "Window", "French window", "Main door", "Ventilator", "Open arch". */
 fun parseOpening(s: String?): OpeningKind? {
     val k = s?.lowercase()?.trim() ?: return null
     if (parseKind(k) == FurnitureKind.WINDOW_SEATING) return null
     return when {
         k.contains("door") || k.contains("entrance") || k.contains("entry") -> OpeningKind.DOOR
         k.contains("window") || k.contains("ventilator") || k.contains("vent") -> OpeningKind.WINDOW
+        isArchType(k) -> OpeningKind.ARCH
         else -> null
     }
+}
+
+/** An opening type meaning an open arch / passage (a gap with no door or window), e.g. "arch", "opening", "open wall". */
+fun isArchType(type: String): Boolean {
+    val t = type.lowercase().trim()
+    if (t.contains("door") || t.contains("window") || t.contains("vent")) return false
+    return Regex("""\b(arch|archway|opening|passage)\b""").containsMatchIn(t) || t.contains("open wall") || t == "open"
 }
 
 fun parseWall(s: String?): Wall? = when (s?.lowercase()?.trim()) {

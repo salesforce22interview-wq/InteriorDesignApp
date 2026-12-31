@@ -75,6 +75,9 @@ How to read it:
   drawn inside the room it opens into; labels D, D1, MD (main door), FD. Sliding doors are offset thin lines.
 - A window is a run of 2-3 thin parallel lines across the wall thickness; labels W, W1. V = ventilator (small high
   window, mostly in toilets and kitchens).
+- An arch (open passage) is a gap in a wall with NO swing arc, NO door leaf and NO window lines: the wall simply
+  stops and starts again, e.g. between living and dining, or into a kitchen or foyer. It may have a dashed line
+  across it or a label ARCH / OPENING. A side with no wall at all is an open side, not an arch.
 - Room sizes are the clear floor size, wall face to wall face: two numbers only (length and width, no height).
   The first number usually runs across the page, but the larger number always belongs to the longer side.
 
@@ -89,12 +92,13 @@ List every room or space. For each room return:
   furniture, the name label, a dimension line or the edge of a door arc.
 - open_sides: the sides ("top", "right", "bottom", "left") that have NO wall at all and open straight into the next
   space, e.g. a living room open to the dining area. A side with a wall and a door in it is not open. Usually [].
-- openings: every door, window and ventilator in the room's walls. Many rooms have two or more doors: the entry door
+- openings: every door, window, ventilator and arch in the room's walls. An arch between two rooms appears in both
+  rooms' lists. Many rooms have two or more doors: the entry door
   plus doors to an attached toilet, dress / walk-in wardrobe, balcony or utility; list each one. A door between two
   rooms appears in both rooms' lists. A door has a swing arc (or a sliding leaf) and
   reaches the floor; a window has no arc and is drawn as thin parallel lines inside the wall. Never call a door with
   a swing arc a window. For each one:
-  - type: "door", "sliding door", "window" or "ventilator"
+  - type: "door", "sliding door", "window", "ventilator" or "arch"
   - box_2d: [ymin, xmin, ymax, xmax] normalized to 0-1000 of the gap in the wall line itself (the part of the wall
     the opening replaces), NOT the swing arc
   - hinge_2d (doors only): [y, x] normalized to 0-1000 of the hinge, where the leaf line meets the wall
@@ -105,7 +109,8 @@ List every room or space. For each room return:
     open leaf lies alongside the OTHER wall of the corner: that wall is not the side.
   - offsetMm: distance from the room's left corner (for top / bottom sides) or top corner (for left / right
     sides) to the start of the opening, in millimetres, using the room's printed size as the scale
-  - widthMm: clear width of the opening in millimetres (typical door 750-1000, window 900-2400, ventilator 450-900)
+  - widthMm: clear width of the opening in millimetres (typical door 750-1000, window 900-2400, ventilator 450-900,
+    arch 900-3000)
 
 Convert sizes carefully: 12'6" = 12.5 ft = 3810 mm (1 ft = 304.8 mm, 1 in = 25.4 mm); metres x 1000.
 Skip the outer boundary, staircase, lift and ducts unless they are labelled as rooms.
@@ -131,6 +136,8 @@ How to read it:
   OTHER wall of the corner: that wall does not have the door.
 - A window has no arc: 2-3 thin parallel lines (often lighter or blue) running inside the wall thickness. A
   ventilator is a short window, mostly in toilets and kitchens.
+- An arch (open passage) is a gap in a wall with no arc, no door leaf and no window lines: the wall just stops and
+  starts again (often living to dining, or into a kitchen / foyer), sometimes with a dashed line across it.
 
 For each image return:
 - image: its number (1, 2, ...)
@@ -139,10 +146,10 @@ For each image return:
 - printed: the room's size text as printed, if visible.
 - sides: for "top", "right", "bottom" and "left" of the room (as seen on this image):
   - wall: false only when that side has no wall at all and opens straight into the next space; otherwise true
-  - openings: every door, sliding door, window and ventilator in that side's wall. Check all four sides: bedrooms
-    usually have two doors (the entry and one into the attached toilet / dress), often on different walls, and a
-    door shared with a neighbouring room counts for this room too. Each as
-    {"type": "door" | "sliding door" | "window" | "ventilator", "from": 0-1, "to": 0-1}
+  - openings: every door, sliding door, window, ventilator and arch in that side's wall. Check all four sides:
+    bedrooms usually have two doors (the entry and one into the attached toilet / dress), often on different walls,
+    and a door or arch shared with a neighbouring room counts for this room too. Each as
+    {"type": "door" | "sliding door" | "window" | "ventilator" | "arch", "from": 0-1, "to": 0-1}
     where from / to are where the opening starts and ends along that side of box_2d: 0 = the left end (top and
     bottom sides) or the top end (left and right sides), 1 = the other end.
 
@@ -258,8 +265,10 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
         )
     }
 
+    private fun passable(type: String) = type.contains("door", true) || isArchType(type)
+
     /**
-     * A door in the wall between two rooms belongs to both (e.g. a bedroom's door into its attached toilet): each door
+     * A door or arch in the wall between two rooms belongs to both (e.g. a bedroom's door into its attached toilet): each door
      * found on one side of such a wall is added to the room on the other side when that room doesn't have it yet.
      * [imageW] x [imageH] gives the boxes' aspect; the wall may be up to about 450 mm thick.
      */
@@ -273,7 +282,7 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
             val kx = (ab[2] - ab[0]) / a.widthMm
             val ky = (ab[3] - ab[1]) / a.depthMm
             for (d in a.openings) {
-                if (!d.type.contains("door", true) || d.side !in sideNames || d.side in a.openSides) continue
+                if (!passable(d.type) || d.side !in sideNames || d.side in a.openSides) continue
                 val horiz = d.side == "top" || d.side == "bottom"
                 val k = if (horiz) kx else ky
                 val s0 = (if (horiz) ab[0] else ab[1]) + d.offsetMm * k
@@ -297,7 +306,7 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
                     fun near(o: PlanOpening, slack: Float) =
                         o.side == other && o.offsetMm < off + wd + slack && off < o.offsetMm + o.widthMm + slack
                     val all = b.openings + added[j]
-                    if (all.none { it.type.contains("door", true) && near(it, 300f) }) {
+                    if (all.none { passable(it.type) && near(it, 300f) }) {
                         dropped[j] += all.filter { near(it, 0f) }
                         added[j] += PlanOpening(type = d.type, side = other, offsetMm = off, widthMm = wd)
                     }
@@ -607,9 +616,10 @@ Reply only with JSON: {"rooms":[{"image":1,"box_2d":[...],"printed":"...","sides
 
     fun openWalls(r: Room): Set<Wall> = r.openSides.mapNotNull(::wallFor).toSet()
 
-    /** The plan's doors and windows as 3D openings on the room's walls, with standard heights and sills. */
+    /** The plan's doors, windows and open arches as 3D openings on the room's walls, with standard heights and sills. */
     fun openings(r: Room): List<Opening> = r.openings.mapNotNull { o ->
         val kind = when {
+            isArchType(o.type) -> OpeningKind.ARCH
             o.type.contains("door", true) -> OpeningKind.DOOR
             o.type.contains("window", true) || o.type.contains("vent", true) -> OpeningKind.WINDOW
             else -> return@mapNotNull null

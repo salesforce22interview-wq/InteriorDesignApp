@@ -255,6 +255,22 @@ class DesignRenderer(private val density: Float) {
                 stroke.color = Color.parseColor("#D4AF37"); stroke.strokeWidth = dp(2.4f)
                 seg(w - frame * 2.2f, z0 + 980f, w - frame * 2.2f - 120f, z0 + 980f)
             }
+            OpeningKind.ARCH -> {
+                val rise = min(w * 0.25f, min(350f, o.height * 0.3f))
+                val steps = 16
+                val outline = buildList {
+                    add(at(0f, z0))
+                    for (k in 0..steps) {
+                        val t = k.toFloat() / steps
+                        add(at(w * t, z1 - rise + rise * kotlin.math.sin(Math.PI * t).toFloat()))
+                    }
+                    add(at(w, z0))
+                }
+                fill.color = shade(Color.parseColor("#CFC6B8"), n)
+                canvas.drawPath(poly(v, outline), fill)
+                stroke.color = Color.parseColor("#8D7B68"); stroke.strokeWidth = dp(1.6f)
+                canvas.drawPath(poly(v, outline), stroke)
+            }
         }
     }
 
@@ -877,9 +893,32 @@ class DesignRenderer(private val density: Float) {
                 stroke.pathEffect = null
                 labelAt = PointF((x1 + leafX + x2) / 3 + (leafX - x1) * 0.1f, (y1 + leafY + y2) / 3 + (leafY - y1) * 0.1f)
             }
+            OpeningKind.ARCH -> {
+                stroke.color = Color.parseColor("#2F7D5B"); stroke.strokeWidth = dp(1.2f)
+                stroke.pathEffect = DashPathEffect(floatArrayOf(dp(4f), dp(3f)), 0f)
+                canvas.drawLine(x1, y1, x2, y2, stroke)
+                stroke.pathEffect = null
+                stroke.strokeWidth = dp(2f)
+                val jamb = dp(5f)
+                val (jx, jy) = if (o.wall.alongX) 0f to jamb else jamb to 0f
+                canvas.drawLine(x1 - jx, y1 - jy, x1 + jx, y1 + jy, stroke)
+                canvas.drawLine(x2 - jx, y2 - jy, x2 + jx, y2 + jy, stroke)
+                val inward = dp(16f)
+                labelAt = when (o.wall) {
+                    Wall.BACK -> PointF((x1 + x2) / 2, y1 + inward)
+                    Wall.FRONT -> PointF((x1 + x2) / 2, y1 - inward)
+                    Wall.LEFT -> PointF(x1 + inward * 2.4f, (y1 + y2) / 2)
+                    Wall.RIGHT -> PointF(x1 - inward * 2.4f, (y1 + y2) / 2)
+                }
+            }
         }
         stroke.strokeCap = Paint.Cap.BUTT
-        placeLabel(canvas, "${o.kind.label} ${formatLen(o.width, feet)}", labelAt.x, labelAt.y, Color.parseColor("#4A78A8").takeIf { o.kind == OpeningKind.WINDOW } ?: Color.parseColor("#7A5235"), placed, small = true)
+        val labelColor = when (o.kind) {
+            OpeningKind.WINDOW -> Color.parseColor("#4A78A8")
+            OpeningKind.ARCH -> Color.parseColor("#2F7D5B")
+            OpeningKind.DOOR -> Color.parseColor("#7A5235")
+        }
+        placeLabel(canvas, "${o.kind.label} ${formatLen(o.width, feet)}", labelAt.x, labelAt.y, labelColor, placed, small = true)
     }
 
     private fun drawBedPlanDetail(canvas: Canvas, i: DesignItem, r: RectF) {

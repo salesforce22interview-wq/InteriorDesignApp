@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.vk.interiornotes.ui.common.FullScreenDialog
 import com.vk.interiornotes.design.FloorPlan
+import com.vk.interiornotes.design.isArchType
 import com.vk.interiornotes.design.OfflineFloorPlan
 import com.vk.interiornotes.design.PlanOcr
 import com.vk.interiornotes.design.PlanVision
@@ -96,8 +97,12 @@ internal class EditOpening(type: String, side: String, offsetMm: Float, widthMm:
     var offset by mutableFloatStateOf(offsetMm)
     var width by mutableFloatStateOf(widthMm)
     val isDoor get() = type.contains("door", true)
-    var height by mutableFloatStateOf(if (heightMm > 0f) heightMm else if (type.contains("door", true)) 2100f else 1200f)
-    var sill by mutableFloatStateOf(if (sillMm >= 0f) sillMm else if (type.contains("door", true)) 0f else 900f)
+    val isArch get() = isArchType(type)
+    val isWindow get() = !isDoor && !isArch
+    private val floorLevel = type.contains("door", true) || isArchType(type)
+    var height by mutableFloatStateOf(if (heightMm > 0f) heightMm else if (floorLevel) 2100f else 1200f)
+    var sill by mutableFloatStateOf(if (sillMm >= 0f) sillMm else if (floorLevel) 0f else 900f)
+    val label get() = when { isDoor -> "door"; isArch -> "arch"; else -> "window" }
 }
 
 internal class EditRoom(val original: FloorPlan.Room) {
@@ -136,7 +141,8 @@ internal class EditRoom(val original: FloorPlan.Room) {
 }
 
 private fun edit(openings: List<FloorPlan.PlanOpening>) = openings.filter { it.side in SIDES }.map {
-    EditOpening(if (it.type.contains("door", true)) it.type.lowercase() else "window", it.side, it.offsetMm, it.widthMm, it.heightMm, it.sillMm)
+    EditOpening(
+        when { it.type.contains("door", true) -> it.type.lowercase(); isArchType(it.type) -> "arch"; else -> "window" }, it.side, it.offsetMm, it.widthMm, it.heightMm, it.sillMm)
 }
 
 private val ROOM_NAMES = listOf("Bedroom", "Master Bedroom", "Living", "Dining", "Kitchen", "Toilet", "Balcony", "Utility", "Pooja", "Foyer", "Study")
@@ -588,8 +594,11 @@ fun FloorPlanReview(
                                 val (a0, e0) = segment(r, b, o)
                                 val a = at(a0.x, a0.y); val e = at(e0.x, e0.y)
                                 val hot = o === selOpening
-                                val c = if (o.isDoor) Color(0xFFE8590C) else Color(0xFF1C7ED6)
-                                drawLine(c, a, e, strokeWidth = (if (hot) 7.dp.toPx() else 5.dp.toPx()) * px)
+                                val c = when { o.isDoor -> Color(0xFFE8590C); o.isArch -> Color(0xFF2F9E44); else -> Color(0xFF1C7ED6) }
+                                drawLine(
+                                    c, a, e, strokeWidth = (if (hot) 7.dp.toPx() else 5.dp.toPx()) * px,
+                                    pathEffect = if (o.isArch) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx() * px, 4.dp.toPx() * px)) else null,
+                                )
                                 if (o.isDoor) {
                                     val rad = hypot(e.x - a.x, e.y - a.y)
                                     val start = when (o.side) { "top" -> 0f; "bottom" -> 270f; "left" -> 0f; else -> 90f }
@@ -694,8 +703,8 @@ fun FloorPlanReview(
 
                     ReviewSection(Icons.Filled.DoorFront, "Doors & windows") {
                         Text(
-                            if (selOpening != null) "Drag the highlighted ${if (selOpening!!.isDoor) "door" else "window"} on the plan, or tap the wall where it really is."
-                            else "Drag a door or window on the plan to move it, even round a corner.",
+                            if (selOpening != null) "Drag the highlighted ${selOpening!!.label} on the plan, or tap the wall where it really is."
+                            else "Drag a door, window or arch on the plan to move it, even round a corner. Use Arch for an open passage with no door.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (r.openings.isEmpty()) {
@@ -710,27 +719,36 @@ fun FloorPlanReview(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    fun setType(t: String) {
+                                        val wasWindow = o.isWindow
+                                        o.type = t
+                                        if (wasWindow && !o.isWindow) { o.sill = 0f; if (o.height < 2000f) o.height = 2100f }
+                                        if (!wasWindow && o.isWindow) { o.sill = 900f; o.height = 1200f }
+                                        selOpening = o
+                                        moveCount++
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        FilterChip(selected = o.isDoor, onClick = { o.type = "door"; selOpening = o }, label = { Text("Door") })
-                                        FilterChip(selected = !o.isDoor, onClick = { o.type = "window"; selOpening = o }, label = { Text("Window") })
-                                        TextButton(onClick = {
-                                            o.side = SIDES[(SIDES.indexOf(o.side) + 1) % 4]
-                                            o.offset = o.offset.coerceIn(0f, max(0f, r.sideLength(o.side) - o.width))
-                                            selOpening = o
-                                            moveCount++
-                                        }) { Text("Wall ${letter(o.side)} ›") }
+                                        FilterChip(selected = o.isDoor, onClick = { if (!o.isDoor) setType("door") else selOpening = o }, label = { Text("Door") })
+                                        FilterChip(selected = o.isWindow, onClick = { if (!o.isWindow) setType("window") else selOpening = o }, label = { Text("Window") })
+                                        FilterChip(selected = o.isArch, onClick = { if (!o.isArch) setType("arch") else selOpening = o }, label = { Text("Arch") })
                                         Box(Modifier.weight(1f))
                                         IconButton(onClick = { r.openings.remove(o); if (hot) selOpening = null }) {
                                             Icon(Icons.Filled.Delete, "Remove", tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
+                                    TextButton(onClick = {
+                                        o.side = SIDES[(SIDES.indexOf(o.side) + 1) % 4]
+                                        o.offset = o.offset.coerceIn(0f, max(0f, r.sideLength(o.side) - o.width))
+                                        selOpening = o
+                                        moveCount++
+                                    }) { Text("On wall ${letter(o.side)} · tap to move to the next wall") }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         NumField(o.offset, feet, "From corner", listOf(o, "o", moveCount), Modifier.weight(1f)) { o.offset = it; selOpening = o }
                                         NumField(o.width, feet, "Width", listOf(o, "w", moveCount), Modifier.weight(1f)) { o.width = it; selOpening = o }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         NumField(o.height, feet, "Height", listOf(o, "h", moveCount), Modifier.weight(1f)) { if (it > 0f) o.height = it; selOpening = o }
-                                        if (!o.isDoor) {
+                                        if (o.isWindow) {
                                             NumField(o.sill, feet, "Sill", listOf(o, "s", moveCount), Modifier.weight(1f)) { if (it >= 0f) o.sill = it; selOpening = o }
                                         } else Box(Modifier.weight(1f))
                                     }
@@ -742,7 +760,7 @@ fun FloorPlanReview(
                                 val s = SIDES.firstOrNull { it !in r.open } ?: "top"
                                 val o = EditOpening("door", s, 0f, min(900f, r.sideLength(s)))
                                 r.openings.add(o); selOpening = o
-                            }, modifier = Modifier.weight(1f)) {
+                            }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
                                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Door", Modifier.padding(start = 4.dp))
                             }
                             OutlinedButton(onClick = {
@@ -750,8 +768,16 @@ fun FloorPlanReview(
                                 val w = min(1200f, r.sideLength(s))
                                 val o = EditOpening("window", s, max(0f, (r.sideLength(s) - w) / 2), w)
                                 r.openings.add(o); selOpening = o
-                            }, modifier = Modifier.weight(1f)) {
+                            }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
                                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Window", Modifier.padding(start = 4.dp))
+                            }
+                            OutlinedButton(onClick = {
+                                val s = SIDES.firstOrNull { it !in r.open } ?: "top"
+                                val w = min(1200f, r.sideLength(s))
+                                val o = EditOpening("arch", s, max(0f, (r.sideLength(s) - w) / 2), w)
+                                r.openings.add(o); selOpening = o
+                            }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
+                                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text("Arch", Modifier.padding(start = 4.dp))
                             }
                         }
                         Text("Sizes in $unit. \"From corner\" is from the left end of walls A / C and the top end of walls B / D.",

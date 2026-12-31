@@ -193,6 +193,22 @@ class PlanVisionTest {
         assertEquals(out, FloorPlan.shareDoors(out, 1000f, 800f))
     }
 
+    @Test fun archIsAnOpenPassageNotADoorOrWindow() {
+        val living = FloorPlan.Room(name = "Living", box = n(100f, 100f, 400f, 400f), widthMm = 3000f, depthMm = 3000f,
+            openings = listOf(FloorPlan.PlanOpening(type = "arch", side = "right", offsetMm = 600f, widthMm = 1800f)))
+        val dining = FloorPlan.Room(name = "Dining", box = n(410f, 100f, 710f, 400f), widthMm = 3000f, depthMm = 3000f)
+        val o = FloorPlan.openings(living).single()
+        assertEquals(OpeningKind.ARCH, o.kind)
+        assertEquals(0f, o.sill, 0.1f)
+        val shared = FloorPlan.shareDoors(listOf(living, dining), 1000f, 800f)[1].openings.single()
+        assertEquals("arch", shared.type)
+        assertEquals("left", shared.side)
+        assertEquals(OpeningKind.ARCH, parseOpening("Open arch"))
+        assertEquals(OpeningKind.DOOR, parseOpening("Main door"))
+        assertEquals(OpeningKind.WINDOW, parseOpening("Window"))
+        assertEquals(OpeningKind.DOOR, FloorPlan.openings(living.copy(openings = listOf(living.openings[0].copy(type = "sliding door")))).single().kind)
+    }
+
     @Test fun offlineParserFindsRoomSizeAndDoor() {
         val texts = listOf(
             PlanOcr.TextBox("MASTER BEDROOM", 180f, 210f, 320f, 235f),

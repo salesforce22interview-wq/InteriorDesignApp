@@ -52,6 +52,8 @@ object SketchSync {
                 val b = bounds.getValue(s.id)
                 boxes.none { o ->
                     if (o.id == s.id) return@none false
+                    val oKind = parseKind(labelOf(o))
+                    if (oKind == FurnitureKind.WALL_PANEL || oKind == FurnitureKind.WALLPAPER) return@none false
                     val ob = bounds.getValue(o.id)
                     val bigger = (ob[2] - ob[0]) * (ob[3] - ob[1]) > (b[2] - b[0]) * (b[3] - b[1])
                     bigger && b[0] >= ob[0] && b[1] >= ob[1] && b[2] <= ob[2] && b[3] <= ob[3]

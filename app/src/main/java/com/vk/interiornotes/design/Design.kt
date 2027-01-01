@@ -1,6 +1,5 @@
 package com.vk.interiornotes.design
 
-import com.vk.interiornotes.design.FurnitureKind as k
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -384,28 +383,24 @@ fun bedSize(s: String?): Pair<Float, Float>? = when (s?.lowercase()?.trim()) {
 /** Most relevant furniture items for a room name (e.g. Bedroom, Pooja, Kitchen, Living). */
 fun kindsForRoom(roomName: String?): List<FurnitureKind> {
     val n = roomName?.lowercase().orEmpty()
-    val list = when {
+    val names = when {
         n.contains("pooja") || n.contains("puja") || n.contains("mandir") || n.contains("temple") ->
-            listOf(k.POOJA_UNIT, k.POOJA_THALI, k.POOJA_BELL, k.WALL_PANEL, k.WALLPAPER, k.MIRROR)
+            "POOJA_UNIT POOJA_THALI POOJA_BELL WALL_PANEL WALLPAPER MIRROR"
         n.contains("kitchen") || n.contains("utility") || n.contains("pantry") ->
-            listOf(k.KITCHEN_COUNTER, k.KITCHEN_TALL, k.ROLLER_SHUTTER, k.LOFT, k.PROFILE_GLASS, k.CROCKERY, k.WALL_PANEL)
+            "KITCHEN_COUNTER KITCHEN_TALL ROLLER_SHUTTER LOFT PROFILE_GLASS CROCKERY WALL_PANEL"
         n.contains("bed") || n.contains("mbr") || n.contains("cbr") || n.contains("gbr") || n.contains("master") || n.contains("kids") || n.contains("guest") ->
-            listOf(k.BED, k.WARDROBE, k.LOFT, k.SIDE_TABLE, k.DRESSER, k.MIRROR, k.STUDY_TABLE, k.TV_UNIT, k.WINDOW_SEATING, k.WALL_PANEL, k.WALLPAPER, k.PROFILE_GLASS)
+            "BED WARDROBE LOFT SIDE_TABLE DRESSER MIRROR STUDY_TABLE TV_UNIT WINDOW_SEATING WALL_PANEL WALLPAPER PROFILE_GLASS"
         n.contains("living") || n.contains("hall") || n.contains("drawing") || n.contains("lounge") || n.contains("family") ->
-            listOf(k.SOFA, k.TV_UNIT, k.WALL_PANEL, k.WALLPAPER, k.CROCKERY, k.PROFILE_GLASS, k.SHOE_RACK, k.BOOKSHELF, k.WINDOW_SEATING, k.POOJA_UNIT)
-        n.contains("dining") ->
-            listOf(k.CROCKERY, k.PROFILE_GLASS, k.WALL_PANEL, k.WALLPAPER, k.MIRROR, k.POOJA_UNIT)
-        n.contains("study") || n.contains("office") ->
-            listOf(k.STUDY_TABLE, k.BOOKSHELF, k.PROFILE_GLASS, k.WARDROBE, k.WALL_PANEL)
+            "SOFA TV_UNIT WALL_PANEL WALLPAPER CROCKERY PROFILE_GLASS SHOE_RACK BOOKSHELF WINDOW_SEATING POOJA_UNIT"
+        n.contains("dining") -> "CROCKERY PROFILE_GLASS WALL_PANEL WALLPAPER MIRROR POOJA_UNIT"
+        n.contains("study") || n.contains("office") -> "STUDY_TABLE BOOKSHELF PROFILE_GLASS WARDROBE WALL_PANEL"
         n.contains("foyer") || n.contains("entry") || n.contains("entrance") || n.contains("lobby") ->
-            listOf(k.SHOE_RACK, k.MIRROR, k.WALL_PANEL, k.PROFILE_GLASS, k.POOJA_UNIT)
-        n.contains("toilet") || n.contains("bath") || n.contains("wash") || n.contains("powder") ->
-            listOf(k.MIRROR, k.DRESSER, k.PROFILE_GLASS)
-        n.contains("balcony") || n.contains("deck") || n.contains("terrace") ->
-            listOf(k.WINDOW_SEATING, k.SHOE_RACK, k.WALL_PANEL)
+            "SHOE_RACK MIRROR WALL_PANEL PROFILE_GLASS POOJA_UNIT"
+        n.contains("toilet") || n.contains("bath") || n.contains("wash") || n.contains("powder") -> "MIRROR DRESSER PROFILE_GLASS"
+        n.contains("balcony") || n.contains("deck") || n.contains("terrace") -> "WINDOW_SEATING SHOE_RACK WALL_PANEL"
         else -> return FurnitureKind.entries
     }
-    return list + k.CUSTOM
+    return names.split(' ').map { FurnitureKind.valueOf(it) } + FurnitureKind.CUSTOM
 }
 
 /** Sketch label chips for a room: walls / openings and the room's own units first, everything else second. */

@@ -328,7 +328,7 @@ internal class QuotationWriter(
             c.drawRect(r, fill)
             renderer.draw3D(c, design, r, yaw, 30f, null, feet)
             c.drawRect(r, grid)
-            c.drawText(label, r.left + 5f, r.bottom - 5f, mutedPaint)
+            c.drawText("$label · ${renderer.wallsInView(design, yaw, 30f)}", r.left + 5f, r.bottom - 5f, mutedPaint)
         }
         y += 2 * h + gap + 16f
         if (design.items.isNotEmpty()) {

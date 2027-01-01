@@ -183,7 +183,7 @@ class PdfExporter(private val context: Context, private val repo: Repository, pr
             c.drawRect(rect, bg)
             r.draw3D(c, design, rect, yaw, 30f, null, feet)
             c.drawRect(rect, frame)
-            c.drawText("View ${i + 1}", rect.left + 5f, rect.bottom - 5f, mutedPaint)
+            c.drawText("View ${i + 1} · ${r.wallsInView(design, yaw, 30f)}", rect.left + 5f, rect.bottom - 5f, mutedPaint)
         }
         y += 2 * h + gap + 18f
         if (design.items.isNotEmpty()) {

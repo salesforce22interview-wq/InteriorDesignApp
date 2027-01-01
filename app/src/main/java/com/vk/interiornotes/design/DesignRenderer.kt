@@ -75,6 +75,21 @@ class DesignRenderer(private val density: Float) {
         val g = floatArrayOf(sinY * cosP, cosY * cosP, sinP)
     }
 
+    /** The walls (and their units) a 3D view from [yawDeg] / [pitchDeg] shows, e.g. "Wall A (Back) & Wall D (Left)". */
+    fun wallsInView(d: RoomDesign, yawDeg: Float, pitchDeg: Float): String {
+        val v = View3D(d, yawDeg, pitchDeg, RectF(0f, 0f, 100f, 100f), 0f)
+        return Wall.entries.filter { facesCamera(v, it) }.sortedBy { "ABCD".indexOf(SketchSync.titleFor(it)[5]) }
+            .joinToString(" & ") { SketchSync.titleFor(it) }
+    }
+
+    /** Whether [wall]'s inner face looks towards the camera, i.e. it is one of the walls drawn in the cut-away view. */
+    private fun facesCamera(v: View3D, wall: Wall): Boolean = when (wall) {
+        Wall.BACK -> v.visible(0f, 1f, 0f)
+        Wall.FRONT -> v.visible(0f, -1f, 0f)
+        Wall.LEFT -> v.visible(1f, 0f, 0f)
+        Wall.RIGHT -> v.visible(-1f, 0f, 0f)
+    }
+
     fun draw3D(canvas: Canvas, d: RoomDesign, bounds: RectF, yawDeg: Float, pitchDeg: Float, selectedId: String?, feet: Boolean) {
         val v = View3D(d, yawDeg, pitchDeg, bounds, dp(24f))
         canvas.save()
@@ -115,12 +130,15 @@ class DesignRenderer(private val density: Float) {
         stroke.color = edgeColor; stroke.strokeWidth = dp(1.4f)
         canvas.drawPath(floor, stroke)
 
-        val parts = parts(d)
+        // Units on the cut-away near walls would float in front of the walls in view, so only the walls
+        // facing the camera show their units (plus the selected one, so it never vanishes while editing).
+        val shown = d.items.filter { facesCamera(v, it.wall) || it.id == selectedId }
+        val parts = parts(d.copy(items = shown))
         for (p in orderParts(parts, v)) drawPart(canvas, v, p, p.item.id == selectedId)
 
         val placed = mutableListOf<RectF>()
         for ((label, at) in wallLabels) placeLabel(canvas, label, at.x, at.y, Color.parseColor("#6C757D"), placed, small = true)
-        for (item in d.items) {
+        for (item in shown) {
             val b = d.box(item)
             val at = v.pt(b.x + b.w / 2, b.y + b.d / 2, b.z2)
             placeLabel(canvas, item.labelWithSize, at.x, at.y - dp(10f),
@@ -184,7 +202,7 @@ class DesignRenderer(private val density: Float) {
     fun hit3D(d: RoomDesign, bounds: RectF, yawDeg: Float, pitchDeg: Float, px: Float, py: Float): DesignItem? {
         val v = View3D(d, yawDeg, pitchDeg, bounds, dp(24f))
         val pad = dp(8f)
-        val boxed = d.items.mapNotNull { item ->
+        val boxed = d.items.filter { facesCamera(v, it.wall) }.mapNotNull { item ->
             val b = d.box(item)
             var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
             var minY = Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
@@ -205,7 +223,7 @@ class DesignRenderer(private val density: Float) {
             )?.first
         }
         val reach = dp(44f)
-        return d.items.map { item ->
+        return d.items.filter { facesCamera(v, it.wall) }.map { item ->
             val b = d.box(item)
             val c = v.pt(b.x + b.w / 2, b.y + b.d / 2, b.z + b.h / 2)
             item to hypot((c.x - px).toDouble(), (c.y - py).toDouble())

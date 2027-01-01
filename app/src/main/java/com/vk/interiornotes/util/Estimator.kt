@@ -39,7 +39,13 @@ data class EstimateLine(
     val qtyLong: String get() = if (perUnit) "$qty nos" else "%.1f sq.ft".format(sqft)
 }
 
-data class Estimate(val lines: List<EstimateLine>, val currency: String, val extras: List<QuoteExtra> = emptyList()) {
+data class Estimate(
+    val lines: List<EstimateLine>,
+    val currency: String,
+    val extras: List<QuoteExtra> = emptyList(),
+    /** Room name -> distinct item labels present in the design/sketches that have no rate configured. */
+    val unpriced: Map<String, List<String>> = emptyMap(),
+) {
     val linesTotal: Double get() = lines.sumOf { it.amount }
     val extrasTotal: Double get() = extras.sumOf { it.amount }
     val total: Double get() = linesTotal + extrasTotal
@@ -58,26 +64,38 @@ private val moneyFormat: NumberFormat = NumberFormat.getIntegerInstance(Locale("
 
 object Estimator {
 
+    private val NON_COSTABLE = setOf("wall", "window", "door", "open arch", "arch", "beam", "column")
+
+    private fun isCostable(label: String): Boolean {
+        val l = label.lowercase().trim()
+        if (l.isEmpty() || l in NON_COSTABLE) return false
+        return com.vk.interiornotes.design.parseOpening(l) == null
+    }
+
     /**
      * Rough estimate: every labelled sketch shape and 3D item whose name is on the rate card. A per-piece rate with
      * exactly the same name wins over a per-sq.ft rate; otherwise sq.ft pricing is used when the shape is measured.
      */
     suspend fun forProject(repo: Repository, prefs: Prefs, projectId: Long): Estimate {
-        val rates = prefs.rates.mapKeys { it.key.lowercase() }
+        val rates = prefs.rates.filterValues { it > 0 }.mapKeys { it.key.lowercase() }
         val unitRates = prefs.unitRates.filterValues { it > 0 }.mapKeys { it.key.lowercase() }
+        val setup = QuoteSetup.parse(repo.getProject(projectId)?.quoteSetup.orEmpty())
         val lines = mutableListOf<EstimateLine>()
+        val unpriced = linkedMapOf<String, LinkedHashSet<String>>()
         for (area in repo.listAreas(projectId).filterNot { com.vk.interiornotes.design.isPlanArea(it.name) }) {
             val roomLines = mutableListOf<EstimateLine>()
             fun add(item: String, label: String, sqft: Double?, vararg fallbacks: String) {
                 val names = listOf(label) + fallbacks
                 val exactUnit = names.firstNotNullOfOrNull { unitRates[it.lowercase().trim()] }
                 val areaRate = if (sqft != null) names.firstNotNullOfOrNull { rateFor(it, rates) } else null
+                val fallbackUnit = names.firstNotNullOfOrNull { rateFor(it, unitRates) }
+                val projectRate = setup.rateFor(area.name, label)?.takeIf { it > 0 }
                 when {
                     exactUnit != null -> roomLines += EstimateLine(area.name, item, label, 0.0, exactUnit, qty = 1)
                     areaRate != null && sqft != null -> roomLines += EstimateLine(area.name, item, label, sqft, areaRate)
-                    else -> names.firstNotNullOfOrNull { rateFor(it, unitRates) }?.let {
-                        roomLines += EstimateLine(area.name, item, label, 0.0, it, qty = 1)
-                    }
+                    fallbackUnit != null -> roomLines += EstimateLine(area.name, item, label, 0.0, fallbackUnit, qty = 1)
+                    projectRate != null && sqft != null -> roomLines += EstimateLine(area.name, item, label, sqft, projectRate)
+                    isCostable(label) -> unpriced.getOrPut(area.name) { linkedSetOf() } += label.trim()
                 }
             }
             // The 3D design is the source for furniture placed in it (including items synced from sketches).
@@ -98,9 +116,8 @@ object Estimator {
             designItems.forEach { d -> add("3D design", unitLabel(d), d.sqft, d.kind.rateLabel) }
             lines += mergePieces(roomLines)
         }
-        val setup = QuoteSetup.parse(repo.getProject(projectId)?.quoteSetup.orEmpty())
         val priced = lines.map { l -> setup.rateFor(l.room, l.label)?.let { l.copy(rate = it, cardRate = l.rate) } ?: l }
-        return Estimate(priced, prefs.currency, setup.extras.filter { it.name.isNotBlank() })
+        return Estimate(priced, prefs.currency, setup.extras.filter { it.name.isNotBlank() }, unpriced.mapValues { it.value.toList() })
     }
 
     /** Collapses identical per-piece lines in one room into "3 × Side Table". */

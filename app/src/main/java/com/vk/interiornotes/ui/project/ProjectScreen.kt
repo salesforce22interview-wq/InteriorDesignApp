@@ -143,6 +143,8 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showEstimate by remember { mutableStateOf(false) }
     var showRates by remember { mutableStateOf(false) }
     var showQuotation by remember { mutableStateOf(false) }
+    var showMissingRates by remember { mutableStateOf(false) }
+    var reopenQuotationAfterRates by remember { mutableStateOf(false) }
     var showStage by remember { mutableStateOf(false) }
     var importPlan by remember { mutableStateOf(false) }
     var showPayments by remember { mutableStateOf(false) }
@@ -253,7 +255,9 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                             ) { showQuoteItems = true }
                         }
                         if (FeatureFlags.QUOTATION_PDF) {
-                            ToolCard(Icons.Default.PictureAsPdf, "Quotation", "Room-wise table + 3D") { showQuotation = true }
+                            ToolCard(Icons.Default.PictureAsPdf, "Quotation", "Room-wise table + 3D") {
+                                if (estimate?.unpriced.orEmpty().isNotEmpty()) showMissingRates = true else showQuotation = true
+                            }
                         }
                         if (FeatureFlags.QUOTE_HISTORY) {
                             val versions = ProjectMoney.quotes(p.quoteVersions)
@@ -416,13 +420,58 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             initialRates = container.prefs.rates,
             initialUnitRates = container.prefs.unitRates,
             initialCurrency = container.prefs.currency,
-            onDismiss = { showRates = false },
+            onDismiss = { showRates = false; reopenQuotationAfterRates = false },
             onSave = { rates, units, currency ->
                 container.prefs.rates = rates
                 container.prefs.unitRates = units
                 container.prefs.currency = currency
                 showRates = false
                 ratesVersion++
+                if (reopenQuotationAfterRates) {
+                    reopenQuotationAfterRates = false
+                    showQuotation = true
+                }
+            },
+        )
+    }
+    if (showMissingRates) {
+        val missing = estimate?.unpriced.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showMissingRates = false },
+            title = { Text("Price configuration missing") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "The following items are in your designs but have no price configured yet:",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    missing.forEach { (room, items) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("$room:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            items.forEach { item ->
+                                Text("• $item", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    Text(
+                        "Do you want to configure rates first, or proceed without them?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMissingRates = false
+                    reopenQuotationAfterRates = true
+                    showRates = true
+                }) { Text("Configure rates") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showMissingRates = false
+                    showQuotation = true
+                }) { Text("Proceed anyway") }
             },
         )
     }

@@ -144,7 +144,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
     var showRates by remember { mutableStateOf(false) }
     var showQuotation by remember { mutableStateOf(false) }
     var showMissingRates by remember { mutableStateOf(false) }
-    var reopenQuotationAfterRates by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showStage by remember { mutableStateOf(false) }
     var importPlan by remember { mutableStateOf(false) }
     var showPayments by remember { mutableStateOf(false) }
@@ -175,6 +175,13 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
         }
     }
 
+    fun runOrWarnMissingRates(action: () -> Unit) {
+        if (estimate?.unpriced.orEmpty().isNotEmpty()) {
+            pendingExport = action
+            showMissingRates = true
+        } else action()
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -182,8 +189,8 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     if (exporting) CircularProgressIndicator(Modifier.size(24.dp).padding(2.dp))
-                    else IconButton(onClick = { exportPdf() }) { Icon(Icons.Default.PictureAsPdf, "Share PDF") }
-                    IconButton(onClick = ::shareSummary) { Icon(Icons.Default.Share, "Send summary (WhatsApp)") }
+                    else IconButton(onClick = { runOrWarnMissingRates { exportPdf() } }) { Icon(Icons.Default.PictureAsPdf, "Share PDF") }
+                    IconButton(onClick = { runOrWarnMissingRates { shareSummary() } }) { Icon(Icons.Default.Share, "Send summary (WhatsApp)") }
                     IconButton(onClick = { editingProject = project }) { Icon(Icons.Default.Edit, "Edit project") }
                 },
             )
@@ -208,10 +215,6 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         val next = all[(all.indexOf(p.projectStatus) + 1) % all.size]
                         scope.launch { repo.saveProject(p.copy(status = next.name)) }
                     })
-                    TextButton(onClick = { exportPdf() }, enabled = !exporting) {
-                        Icon(Icons.Default.PictureAsPdf, null, Modifier.size(18.dp))
-                        Text("Send copy to customer", Modifier.padding(start = 6.dp))
-                    }
                 }
                 ProjectInfoCard(p, onEdit = { editingProject = p })
                 Row(
@@ -256,7 +259,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
                         }
                         if (FeatureFlags.QUOTATION_PDF) {
                             ToolCard(Icons.Default.PictureAsPdf, "Quotation", "Room-wise table + 3D") {
-                                if (estimate?.unpriced.orEmpty().isNotEmpty()) showMissingRates = true else showQuotation = true
+                                runOrWarnMissingRates { showQuotation = true }
                             }
                         }
                         if (FeatureFlags.QUOTE_HISTORY) {
@@ -420,24 +423,22 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             initialRates = container.prefs.rates,
             initialUnitRates = container.prefs.unitRates,
             initialCurrency = container.prefs.currency,
-            onDismiss = { showRates = false; reopenQuotationAfterRates = false },
+            onDismiss = { showRates = false; pendingExport = null },
             onSave = { rates, units, currency ->
                 container.prefs.rates = rates
                 container.prefs.unitRates = units
                 container.prefs.currency = currency
                 showRates = false
                 ratesVersion++
-                if (reopenQuotationAfterRates) {
-                    reopenQuotationAfterRates = false
-                    showQuotation = true
-                }
+                pendingExport?.invoke()
+                pendingExport = null
             },
         )
     }
     if (showMissingRates) {
         val missing = estimate?.unpriced.orEmpty()
         AlertDialog(
-            onDismissRequest = { showMissingRates = false },
+            onDismissRequest = { showMissingRates = false; pendingExport = null },
             title = { Text("Price configuration missing") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -463,14 +464,14 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onOpenArea: (Long) -> Uni
             confirmButton = {
                 TextButton(onClick = {
                     showMissingRates = false
-                    reopenQuotationAfterRates = true
                     showRates = true
                 }) { Text("Configure rates") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showMissingRates = false
-                    showQuotation = true
+                    pendingExport?.invoke()
+                    pendingExport = null
                 }) { Text("Proceed anyway") }
             },
         )

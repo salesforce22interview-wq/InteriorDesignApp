@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -149,6 +151,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
         if (uri != null) vm.setSelectedImage(uri)
     }
     var addMenu by remember { mutableStateOf(false) }
+    var showAllKinds by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val pickRef = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -464,11 +467,7 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
             ) {
                 Box {
                     AssistChip(onClick = { addMenu = true }, label = { Text("Add") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) })
-                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                        OpeningKind.entries.forEach { k ->
-                            DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.addOpening(k) })
-                        }
-                        androidx.compose.material3.HorizontalDivider()
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false; showAllKinds = false }) {
                         val recommended = com.vk.interiornotes.design.kindsForRoom(vm.area?.name)
                         val others = FurnitureKind.entries.filterNot { it in recommended }
                         if (others.isNotEmpty()) {
@@ -479,17 +478,34 @@ fun DesignScreen(areaId: Long, onBack: () -> Unit) {
                             )
                         }
                         recommended.forEach { k ->
-                            DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.add(k) })
+                            DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; showAllKinds = false; vm.add(k) })
+                        }
+                        androidx.compose.material3.HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Doors, windows & arches", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            onClick = {},
+                            enabled = false,
+                        )
+                        OpeningKind.entries.forEach { k ->
+                            DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; showAllKinds = false; vm.addOpening(k) })
                         }
                         if (others.isNotEmpty()) {
                             androidx.compose.material3.HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Other items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                onClick = {},
-                                enabled = false,
-                            )
-                            others.forEach { k ->
-                                DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; vm.add(k) })
+                            if (!showAllKinds) {
+                                DropdownMenuItem(
+                                    text = { Text("Show more items (${others.size})", color = MaterialTheme.colorScheme.primary) },
+                                    leadingIcon = { Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp)) },
+                                    onClick = { showAllKinds = true },
+                                )
+                            } else {
+                                DropdownMenuItem(
+                                    text = { Text("Other items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                    leadingIcon = { Icon(Icons.Default.ExpandLess, null, Modifier.size(18.dp)) },
+                                    onClick = { showAllKinds = false },
+                                )
+                                others.forEach { k ->
+                                    DropdownMenuItem(text = { Text(k.label) }, onClick = { addMenu = false; showAllKinds = false; vm.add(k) })
+                                }
                             }
                         }
                     }

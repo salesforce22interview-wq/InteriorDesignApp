@@ -64,6 +64,8 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
     var tool by mutableStateOf(Tool.DRAW); private set
     var selectedId by mutableStateOf<String?>(null); private set
     var dialog by mutableStateOf<EditorDialog?>(null)
+    /** Name of the room this sketch belongs to, for room-specific label suggestions. */
+    var roomName by mutableStateOf<String?>(null); private set
 
     /** Off for walls photographed at an angle, where lines should follow the photo, not the screen axes. */
     var autoStraighten by mutableStateOf(true)
@@ -93,6 +95,7 @@ class EditorViewModel(private val requirementId: Long, private val container: Ap
             val r = repo.getRequirement(requirementId) ?: return@launch
             item = r
             drawing = Drawing.fromJson(r.drawingJson)
+            roomName = repo.getArea(r.areaId)?.name
             if (r.photoPath != null) {
                 photo = withContext(Dispatchers.IO) { PhotoStore.load(r.photoPath, 2400) }
             }

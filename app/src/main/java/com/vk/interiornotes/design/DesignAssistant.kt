@@ -74,7 +74,7 @@ Room in mm: width ${design.width.roundToInt()} (back and front walls), depth ${d
 Current items: $items
 Selected item id: ${selectedId ?: "none"}
 
-Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit, mirror, window_seating, crockery, sofa, shoe_rack, pooja_unit, bookshelf, kitchen_counter, wall_panel, wallpaper.
+Items: wardrobe, loft, bed, side_table, dresser, study_table, tv_unit, mirror, window_seating, crockery, sofa, shoe_rack, pooja_unit, bookshelf, kitchen_counter, kitchen_tall_unit, roller_shutter, profile_glass_storage, wall_panel, wallpaper.
 Walls: back, front, left, right.
 position: center, left, right (as seen standing in the room facing that wall), or both (side tables).
 Actions: add, update (resize, recolour or move an existing item), remove, clear (all furniture), room (set room size).

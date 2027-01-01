@@ -1,5 +1,6 @@
 package com.vk.interiornotes.design
 
+import com.vk.interiornotes.design.FurnitureKind as k
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -29,6 +30,9 @@ enum class FurnitureKind(
     POOJA_UNIT("Pooja unit", 900f, 450f, 2100f, Finish.TEAK, "Pooja Unit"),
     BOOKSHELF("Bookshelf", 900f, 350f, 1800f, Finish.OAK, "Bookshelf"),
     KITCHEN_COUNTER("Kitchen counter", 2100f, 600f, 850f, Finish.WHITE, "Kitchen Counter"),
+    KITCHEN_TALL("Kitchen tall unit", 600f, 600f, 2100f, Finish.WHITE, "Kitchen Tall Unit"),
+    ROLLER_SHUTTER("Roller shutter unit", 900f, 400f, 750f, Finish.GREY, "Roller Shutter"),
+    PROFILE_GLASS("Storage with profile glass", 1200f, 400f, 1800f, Finish.BLACK, "Profile Glass Storage"),
     WALL_PANEL("Wall panel", 1500f, 40f, 2400f, Finish.TEAK, "Wall Panelling"),
     WALLPAPER("Wallpaper", 1800f, 10f, 1500f, Finish.BEIGE, "Wallpaper"),
     POOJA_THALI("Pooja thali / diya shelf", 450f, 250f, 120f, Finish.TEAK, "Pooja Unit"),
@@ -236,6 +240,10 @@ fun parseKind(s: String?): FurnitureKind? {
     val k = s?.lowercase()?.replace('_', ' ')?.trim() ?: return null
     return when {
         k.contains("loft") -> FurnitureKind.LOFT
+        k.contains("profile glass") || k.contains("profile shutter") || k.contains("glass storage") || k.contains("fluted glass") ||
+            k.contains("reeded glass") -> FurnitureKind.PROFILE_GLASS
+        k.contains("roller") || k.contains("rolling shutter") || k.contains("tambour") -> FurnitureKind.ROLLER_SHUTTER
+        k.contains("tall unit") || k.contains("pantry") || k.contains("tandem") -> FurnitureKind.KITCHEN_TALL
         k.contains("wardrobe") || k.contains("almirah") || k.contains("almari") || k.contains("almira") ||
             k.contains("cupboard") || k.contains("closet") || k.contains("storage unit") -> FurnitureKind.WARDROBE
         k.contains("side table") || k.contains("bedside") || k.contains("night") -> FurnitureKind.SIDE_TABLE
@@ -376,23 +384,38 @@ fun bedSize(s: String?): Pair<Float, Float>? = when (s?.lowercase()?.trim()) {
 /** Most relevant furniture items for a room name (e.g. Bedroom, Pooja, Kitchen, Living). */
 fun kindsForRoom(roomName: String?): List<FurnitureKind> {
     val n = roomName?.lowercase().orEmpty()
-    return when {
+    val list = when {
         n.contains("pooja") || n.contains("puja") || n.contains("mandir") || n.contains("temple") ->
-            listOf(FurnitureKind.POOJA_UNIT, FurnitureKind.POOJA_THALI, FurnitureKind.POOJA_BELL, FurnitureKind.WALL_PANEL, FurnitureKind.MIRROR)
+            listOf(k.POOJA_UNIT, k.POOJA_THALI, k.POOJA_BELL, k.WALL_PANEL, k.WALLPAPER, k.MIRROR)
+        n.contains("kitchen") || n.contains("utility") || n.contains("pantry") ->
+            listOf(k.KITCHEN_COUNTER, k.KITCHEN_TALL, k.ROLLER_SHUTTER, k.LOFT, k.PROFILE_GLASS, k.CROCKERY, k.WALL_PANEL)
         n.contains("bed") || n.contains("mbr") || n.contains("cbr") || n.contains("gbr") || n.contains("master") || n.contains("kids") || n.contains("guest") ->
-            listOf(FurnitureKind.BED, FurnitureKind.WARDROBE, FurnitureKind.LOFT, FurnitureKind.SIDE_TABLE, FurnitureKind.DRESSER, FurnitureKind.MIRROR, FurnitureKind.STUDY_TABLE, FurnitureKind.TV_UNIT, FurnitureKind.WINDOW_SEATING, FurnitureKind.WALL_PANEL)
-        n.contains("kitchen") || n.contains("utility") ->
-            listOf(FurnitureKind.KITCHEN_COUNTER, FurnitureKind.LOFT, FurnitureKind.CROCKERY, FurnitureKind.WALL_PANEL)
-        n.contains("living") || n.contains("hall") || n.contains("drawing") || n.contains("lounge") ->
-            listOf(FurnitureKind.SOFA, FurnitureKind.TV_UNIT, FurnitureKind.WALL_PANEL, FurnitureKind.CROCKERY, FurnitureKind.SHOE_RACK, FurnitureKind.BOOKSHELF, FurnitureKind.WINDOW_SEATING, FurnitureKind.POOJA_UNIT)
+            listOf(k.BED, k.WARDROBE, k.LOFT, k.SIDE_TABLE, k.DRESSER, k.MIRROR, k.STUDY_TABLE, k.TV_UNIT, k.WINDOW_SEATING, k.WALL_PANEL, k.WALLPAPER, k.PROFILE_GLASS)
+        n.contains("living") || n.contains("hall") || n.contains("drawing") || n.contains("lounge") || n.contains("family") ->
+            listOf(k.SOFA, k.TV_UNIT, k.WALL_PANEL, k.WALLPAPER, k.CROCKERY, k.PROFILE_GLASS, k.SHOE_RACK, k.BOOKSHELF, k.WINDOW_SEATING, k.POOJA_UNIT)
         n.contains("dining") ->
-            listOf(FurnitureKind.CROCKERY, FurnitureKind.WALL_PANEL, FurnitureKind.MIRROR, FurnitureKind.POOJA_UNIT)
+            listOf(k.CROCKERY, k.PROFILE_GLASS, k.WALL_PANEL, k.WALLPAPER, k.MIRROR, k.POOJA_UNIT)
         n.contains("study") || n.contains("office") ->
-            listOf(FurnitureKind.STUDY_TABLE, FurnitureKind.BOOKSHELF, FurnitureKind.WARDROBE, FurnitureKind.WALL_PANEL)
-        n.contains("foyer") || n.contains("entry") || n.contains("entrance") ->
-            listOf(FurnitureKind.SHOE_RACK, FurnitureKind.MIRROR, FurnitureKind.WALL_PANEL, FurnitureKind.POOJA_UNIT)
-        else -> FurnitureKind.entries
+            listOf(k.STUDY_TABLE, k.BOOKSHELF, k.PROFILE_GLASS, k.WARDROBE, k.WALL_PANEL)
+        n.contains("foyer") || n.contains("entry") || n.contains("entrance") || n.contains("lobby") ->
+            listOf(k.SHOE_RACK, k.MIRROR, k.WALL_PANEL, k.PROFILE_GLASS, k.POOJA_UNIT)
+        n.contains("toilet") || n.contains("bath") || n.contains("wash") || n.contains("powder") ->
+            listOf(k.MIRROR, k.DRESSER, k.PROFILE_GLASS)
+        n.contains("balcony") || n.contains("deck") || n.contains("terrace") ->
+            listOf(k.WINDOW_SEATING, k.SHOE_RACK, k.WALL_PANEL)
+        else -> return FurnitureKind.entries
     }
+    return list + k.CUSTOM
+}
+
+/** Sketch label chips for a room: walls / openings and the room's own units first, everything else second. */
+fun shapeLabelsForRoom(roomName: String?): Pair<List<String>, List<String>> {
+    val structure = listOf("Wall", "Window", "Door", "Open arch")
+    val all = (structure + com.vk.interiornotes.sketch.SHAPE_LABEL_PRESETS + FurnitureKind.entries.map { it.rateLabel }).distinct()
+    val kinds = kindsForRoom(roomName)
+    if (kinds.size >= FurnitureKind.entries.size) return all to emptyList()
+    val first = (structure + kinds.map { it.rateLabel }).distinct()
+    return first to all.filterNot { it in first }
 }
 
 /** Pre-fills the room from the walls measured in this room's sketches (largest measured shape per sketch). */

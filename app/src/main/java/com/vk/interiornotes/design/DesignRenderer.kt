@@ -37,7 +37,7 @@ class DesignRenderer(private val density: Float) {
     private fun safeColor(hex: String?, fallback: Int): Int =
         hex?.let { runCatching { Color.parseColor(it) }.getOrNull() } ?: fallback
 
-    enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER, MIRROR_GLASS, FLUTED }
+    enum class Detail { NONE, SHUTTERS, LOFT_SHUTTERS, DRAWERS, ONE_DRAWER, MIRROR_GLASS, FLUTED, ROLLER, PROFILE_GLASS }
 
     private class Part(val box: Box3, val color: Int, val item: DesignItem, val detail: Detail = Detail.NONE, val outline: List<Float>? = null)
 
@@ -386,6 +386,17 @@ class DesignRenderer(private val density: Float) {
                 add(Part(local(0f, 0f, 0f, i.length, i.depth, max(100f, i.height - slabH)), color, i, Detail.SHUTTERS))
                 add(Part(local(0f, 0f, max(100f, i.height - slabH), i.length, i.depth + 20f, slabH), Color.parseColor("#3E4348"), i))
             }
+            FurnitureKind.KITCHEN_TALL -> buildList {
+                val lowerH = min(1400f, i.height * 0.62f)
+                add(Part(local(0f, 0f, i.elevation, i.length, i.depth, lowerH), color, i, Detail.SHUTTERS))
+                if (i.height > lowerH + 150f) add(Part(local(0f, 0f, i.elevation + lowerH, i.length, i.depth, i.height - lowerH), color, i, Detail.LOFT_SHUTTERS))
+            }
+            FurnitureKind.ROLLER_SHUTTER -> listOf(Part(d.box(i), color, i, Detail.ROLLER))
+            FurnitureKind.PROFILE_GLASS -> buildList {
+                val glassT = min(25f, i.depth * 0.2f)
+                add(Part(local(0f, 0f, i.elevation, i.length, i.depth - glassT, i.height), color, i))
+                add(Part(local(0f, i.depth - glassT, i.elevation, i.length, glassT, i.height), Color.parseColor("#DCE6E8"), i, Detail.PROFILE_GLASS))
+            }
             FurnitureKind.WALL_PANEL -> listOf(Part(d.box(i), color, i, Detail.FLUTED))
             FurnitureKind.POOJA_THALI -> buildList {
                 // Wooden diya / thali shelf + brass thali plate on top
@@ -712,6 +723,38 @@ class DesignRenderer(private val density: Float) {
             Detail.FLUTED -> {
                 val slats = max(6, (len / 75f).roundToInt())
                 for (k in 1 until slats) { val s = k.toFloat() / slats; line(canvas, at(s, 0.01f), at(s, 0.99f)) }
+            }
+            Detail.ROLLER -> {
+                val slats = max(6, (b.h / 60f).roundToInt())
+                for (k in 1 until slats) { val zz = k.toFloat() / slats; line(canvas, at(0.02f, zz), at(0.98f, zz)) }
+                val a = at(0.4f, 0.06f); val c = at(0.6f, 0.06f)
+                canvas.drawLine(a.x, a.y, c.x, c.y, handle)
+            }
+            Detail.PROFILE_GLASS -> {
+                val doors = max(1, (len / 450f).roundToInt())
+                val reeds = max(4, (len / doors / 35f).roundToInt())
+                val reed = Paint(stroke).apply { color = Color.argb(70, 60, 80, 90); strokeWidth = dp(0.6f) }
+                for (dk in 0 until doors) {
+                    val s0 = dk.toFloat() / doors
+                    val s1 = (dk + 1f) / doors
+                    for (r in 1 until reeds) {
+                        val s = s0 + (s1 - s0) * r / reeds
+                        val a = at(s, 0.03f); val c = at(s, 0.97f)
+                        canvas.drawLine(a.x, a.y, c.x, c.y, reed)
+                    }
+                }
+                val frame = Paint(stroke).apply { color = Color.parseColor("#2E3338"); strokeWidth = dp(2f) }
+                for (dk in 0..doors) {
+                    val s = dk.toFloat() / doors
+                    val a = at(s, 0f); val c = at(s, 1f)
+                    canvas.drawLine(a.x, a.y, c.x, c.y, frame)
+                }
+                for (zz in floatArrayOf(0f, 1f)) { val a = at(0f, zz); val c = at(1f, zz); canvas.drawLine(a.x, a.y, c.x, c.y, frame) }
+                for (dk in 0 until doors) {
+                    val s = (dk + if (dk % 2 == 0) 0.9f else 0.1f) / doors
+                    val a = at(s, 0.42f); val c = at(s, 0.58f)
+                    canvas.drawLine(a.x, a.y, c.x, c.y, handle)
+                }
             }
             Detail.NONE -> Unit
         }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -551,6 +552,7 @@ private fun EditorDialogs(vm: EditorViewModel) {
             val shape = vm.shapeById(d.shapeId)
             if (shape == null) vm.dialog = null else LabelDialog(
                 initial = shape.label,
+                roomName = vm.roomName,
                 onDismiss = { vm.dialog = null },
                 onSave = { vm.setLabel(d.shapeId, it); vm.dialog = null },
             )
@@ -569,16 +571,23 @@ private fun EditorDialogs(vm: EditorViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LabelDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun LabelDialog(initial: String, roomName: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var label by remember { mutableStateOf(initial) }
+    val (first, more) = remember(roomName) { com.vk.interiornotes.design.shapeLabelsForRoom(roomName) }
+    var showMore by remember { mutableStateOf(initial.isNotBlank() && initial in more) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("What is this shape?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SHAPE_LABEL_PRESETS.forEach { p ->
+                    (if (showMore) first + more else first).forEach { p ->
                         FilterChip(selected = label == p, onClick = { label = p }, label = { Text(p) })
+                    }
+                }
+                if (more.isNotEmpty()) {
+                    TextButton(onClick = { showMore = !showMore }) {
+                        Text(if (showMore) "Show fewer" else "Show more (${more.size})")
                     }
                 }
                 OutlinedTextField(

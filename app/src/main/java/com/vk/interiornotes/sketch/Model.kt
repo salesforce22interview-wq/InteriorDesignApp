@@ -206,7 +206,7 @@ fun newId(): String = UUID.randomUUID().toString()
 val SHAPE_LABEL_PRESETS = listOf(
     "Wall", "Window", "Door", "Wardrobe", "TV Unit", "Crockery", "Partition", "Bed",
     "Loft", "Kitchen Counter", "Study Table", "Dressing", "Shoe Rack", "Pooja Unit", "False Ceiling",
-    "Wall Panelling", "Beam", "Column",
+    "Wall Panelling", "Kitchen Tall Unit", "Roller Shutter", "Profile Glass Storage", "Beam", "Column",
 )
 
 /** Millimetres per page unit, from the sizes typed on the drawing (median of all measured lines). */

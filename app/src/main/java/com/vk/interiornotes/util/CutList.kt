@@ -61,7 +61,8 @@ data class CutList(
         private const val WASTAGE = 1.10
 
         /** Units without shutters (open shelving). */
-        private val OPEN = setOf(FurnitureKind.BOOKSHELF, FurnitureKind.WINDOW_SEATING)
+        /** No board shutters: open units, plus units fronted by a rolling shutter or aluminium profile-glass doors. */
+        private val OPEN = setOf(FurnitureKind.BOOKSHELF, FurnitureKind.WINDOW_SEATING, FurnitureKind.ROLLER_SHUTTER, FurnitureKind.PROFILE_GLASS)
         /** Bought or decorative items: no carpentry panels. */
         private val SKIP = setOf(FurnitureKind.MIRROR, FurnitureKind.SOFA, FurnitureKind.POOJA_BELL)
 

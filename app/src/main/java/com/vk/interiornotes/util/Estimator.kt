@@ -15,6 +15,7 @@ import java.util.Locale
 val RATE_PRESETS = listOf(
     "Wardrobe", "Loft", "TV Unit", "Crockery", "Kitchen Counter", "Study Table", "Dressing",
     "Shoe Rack", "Pooja Unit", "Partition", "Bed", "False Ceiling", "Wall Panelling", "Custom Unit",
+    "Kitchen Tall Unit", "Roller Shutter", "Profile Glass Storage",
 )
 
 /** Things usually priced per piece rather than by area. */

@@ -68,7 +68,9 @@ object DesignPlanner {
             d.items.lastOrNull { it.kind == FurnitureKind.BED }?.wall ?: Wall.BACK
         FurnitureKind.DRESSER, FurnitureKind.STUDY_TABLE, FurnitureKind.MIRROR, FurnitureKind.WINDOW_SEATING,
         FurnitureKind.POOJA_UNIT, FurnitureKind.POOJA_THALI, FurnitureKind.POOJA_BELL, FurnitureKind.BOOKSHELF -> Wall.RIGHT
-        FurnitureKind.CROCKERY -> Wall.LEFT
+        FurnitureKind.CROCKERY, FurnitureKind.KITCHEN_TALL -> Wall.LEFT
+        FurnitureKind.ROLLER_SHUTTER -> d.items.lastOrNull { it.kind == FurnitureKind.KITCHEN_COUNTER }?.wall ?: Wall.BACK
+        FurnitureKind.PROFILE_GLASS -> Wall.RIGHT
         FurnitureKind.TV_UNIT, FurnitureKind.SHOE_RACK -> Wall.FRONT
         FurnitureKind.CUSTOM -> Wall.BACK
     }
@@ -109,6 +111,9 @@ object DesignPlanner {
             FurnitureKind.WALLPAPER -> if (c.toCeiling == true) 0f else 1000f
             FurnitureKind.POOJA_THALI -> 900f
             FurnitureKind.POOJA_BELL -> 1700f
+            // Sits on the kitchen counter when there is one on that wall.
+            FurnitureKind.ROLLER_SHUTTER -> d.items.lastOrNull { it.kind == FurnitureKind.KITCHEN_COUNTER && it.wall == wall }
+                ?.let { it.elevation + it.height } ?: 0f
             else -> 0f
         }
         var height: Float

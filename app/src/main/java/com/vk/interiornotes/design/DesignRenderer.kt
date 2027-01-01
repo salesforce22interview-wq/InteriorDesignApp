@@ -198,7 +198,12 @@ class DesignRenderer(private val density: Float) {
                 item to depth
             } else null
         }
-        if (boxed.isNotEmpty()) return boxed.maxByOrNull { it.second }?.first
+        if (boxed.isNotEmpty()) {
+            return boxed.minWithOrNull(
+                compareBy<Pair<DesignItem, Float>> { it.first.kind == FurnitureKind.WALL_PANEL || it.first.kind == FurnitureKind.WALLPAPER }
+                    .thenByDescending { it.second },
+            )?.first
+        }
         val reach = dp(44f)
         return d.items.map { item ->
             val b = d.box(item)
@@ -424,7 +429,22 @@ class DesignRenderer(private val density: Float) {
             )
             RectF(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
         }
-        fun behind(a: Box3, b: Box3): Boolean? {
+        fun isWallSurface(k: FurnitureKind) = k == FurnitureKind.WALL_PANEL || k == FurnitureKind.WALLPAPER
+        fun wallInwardDot(w: Wall) = when (w) {
+            Wall.BACK -> v.g[1]
+            Wall.FRONT -> -v.g[1]
+            Wall.LEFT -> v.g[0]
+            Wall.RIGHT -> -v.g[0]
+        }
+        fun protrusion(b: Box3, w: Wall) = when (w) {
+            Wall.BACK -> b.y2
+            Wall.FRONT -> -b.y
+            Wall.LEFT -> b.x2
+            Wall.RIGHT -> -b.x
+        }
+        fun behind(pa: Part, pb: Part): Boolean? {
+            val a = pa.box
+            val b = pb.box
             val eps = 0.5f
             val axes = listOf(
                 Triple(a.x, a.x2, b.x to b.x2), Triple(a.y, a.y2, b.y to b.y2), Triple(a.z, a.z2, b.z to b.z2),
@@ -436,13 +456,25 @@ class DesignRenderer(private val density: Float) {
                 if (bMax <= aMin + eps && v.g[k] < -1e-4f) return true
                 if (bMax <= aMin + eps && v.g[k] > 1e-4f) return false
             }
+            // Overlapping boxes on the same wall (e.g. TV, storage or switchboard mounted on wall panelling):
+            // the wall backing / shallower unit sits behind whatever protrudes further into the room.
+            if (pa.item.wall == pb.item.wall) {
+                val dot = wallInwardDot(pa.item.wall)
+                if (abs(dot) > 1e-4f) {
+                    val aSurf = isWallSurface(pa.item.kind)
+                    val bSurf = isWallSurface(pb.item.kind)
+                    if (aSurf != bSurf) return if (dot > 0f) aSurf else !aSurf
+                    val diff = protrusion(b, pa.item.wall) - protrusion(a, pa.item.wall)
+                    if (abs(diff) > eps) return if (dot > 0f) diff > 0f else diff < 0f
+                }
+            }
             return null
         }
         val after = Array(n) { mutableListOf<Int>() }
         val inDeg = IntArray(n)
         for (i in 0 until n) for (j in i + 1 until n) {
             if (!RectF.intersects(rects[i], rects[j])) continue
-            when (behind(parts[i].box, parts[j].box)) {
+            when (behind(parts[i], parts[j])) {
                 true -> { after[i] += j; inDeg[j]++ }
                 false -> { after[j] += i; inDeg[i]++ }
                 null -> Unit
